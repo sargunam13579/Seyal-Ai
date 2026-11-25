@@ -20,6 +20,7 @@ from .engines import (
     GoogleWebSTTProvider,
     VoskSTTProvider,
     WhisperSTTProvider,
+    StreamingWhisperSTTProvider,
     STTEngine,
 )
 
@@ -32,6 +33,7 @@ __all__ = [
     "GoogleWebSTTProvider",
     "VoskSTTProvider",
     "WhisperSTTProvider",
+    "StreamingWhisperSTTProvider",
     "detect_text_language",
     "sanitize_transcribed_text",
     "_TANGLISH_MARKERS",

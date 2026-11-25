@@ -37,7 +37,7 @@ seyal_ai/
 │       ├── utils/          # EventBus, async logging, cancellation tokens
 │       ├── vision/         # Screen capture (DPI-aware), OCR, visual element detection
 │       └── voice/          # VAD (Silero), STT (Gemini/Vosk), TTS (Edge/pyttsx3), acoustic barge-in
-├── tests/                  # 570 tests across 12 test suites (AI testing pyramid)
+├── tests/                  # Unit, integration, evaluation, and system tests
 ├── package.json            # Electron & frontend build scripts
 └── pyproject.toml          # Python package definitions & dependencies
 ```
@@ -65,14 +65,23 @@ mypy src
 ```
 
 ### Running Tests
-Seyal AI includes 570 unit, integration, evals, and system tests:
+Seyal AI includes unit tests and broader integration, evaluation, and system tests.
 ```powershell
 # Run the entire test suite
 .\.venv\Scripts\python.exe -m pytest
 
+# Run the local integration tests (real app lifecycle and temporary SQLite database)
+.\.venv\Scripts\python.exe -m pytest -m integration tests/integration
+
 # Run a specific test module
 .\.venv\Scripts\python.exe -m pytest tests/security/test_security.py
 ```
+
+Unit tests may mock external providers or hardware so they remain deterministic.
+The local integration suite starts the real FastAPI application against isolated
+temporary storage. Tests requiring cloud credentials, a browser installation,
+microphone, or a physical Android device must be run separately in an explicitly
+configured environment; they must not be reported as passed when skipped.
 
 ---
 

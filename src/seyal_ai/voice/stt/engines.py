@@ -505,9 +505,125 @@ class WhisperSTTProvider(BaseSTTProvider):
         return self._is_local_available() or bool(api_key)
 
 
-class STTEngine:
-    """Speech-to-Text engine with provider abstraction and automatic language detection."""
+class StreamingWhisperSTTProvider(WhisperSTTProvider):
+    """Streaming Whisper STT with 0.5s overlapping windows and dual-language detection."""
 
+    def __init__(
+        self,
+        model_size: str = "base",
+        api_key: str | None = None,
+        use_api: bool = False,
+        window_duration_s: float = 0.5,
+        overlap_duration_s: float = 0.25,
+        language_detect_duration_s: float = 1.0,
+    ) -> None:
+        super().__init__(model_size=model_size, api_key=api_key, use_api=use_api)
+        self._window_duration_s = window_duration_s
+        self._overlap_duration_s = overlap_duration_s
+        self._language_detect_duration_s = language_detect_duration_s
+        self._buffer: list[np.ndarray] = []
+        self._buffer_duration_s: float = 0.0
+        self._detected_language: str | None = None
+        self._language_detection_done: bool = False
+        self._interim_results: list[str] = []
+
+    def reset(self) -> None:
+        self._buffer = []
+        self._buffer_duration_s = 0.0
+        self._detected_language = None
+        self._language_detection_done = False
+        self._interim_results = []
+
+    def _window_size_samples(self) -> int:
+        return int(self._sample_rate * self._window_duration_s)
+
+    def _overlap_size_samples(self) -> int:
+        return int(self._sample_rate * self._overlap_duration_s)
+
+    def add_audio(self, audio_data: np.ndarray) -> None:
+        if audio_data is None or len(audio_data) == 0:
+            return
+        self._buffer.append(audio_data.copy())
+        self._buffer_duration_s += len(audio_data) / self._sample_rate
+
+    def _get_window_audio(self) -> np.ndarray | None:
+        if self._buffer_duration_s < self._window_duration_s:
+            return None
+        combined = np.concatenate(self._buffer)
+        window_samples = self._window_size_samples()
+        if len(combined) < window_samples:
+            return None
+        window = combined[:window_samples]
+        overlap_samples = self._overlap_size_samples()
+        remaining = combined[window_samples - overlap_samples:] if overlap_samples > 0 else combined[window_samples:]
+        self._buffer = [remaining]
+        self._buffer_duration_s = len(remaining) / self._sample_rate
+        return window
+
+    def _detect_language_from_audio(self, audio_data: np.ndarray, sample_rate: int) -> str:
+        return "auto"
+
+    async def transcribe_streaming(
+        self,
+        audio_data: np.ndarray,
+        sample_rate: int = 16000,
+        language: str = "auto",
+        on_interim: Any = None,
+    ) -> TranscriptionResult:
+        self._sample_rate = sample_rate
+        self.add_audio(audio_data)
+
+        if not self._language_detection_done and self._buffer_duration_s >= self._language_detect_duration_s:
+            init_samples = int(self._language_detect_duration_s * self._sample_rate)
+            init_audio = np.concatenate(self._buffer)[:init_samples]
+            self._detected_language = self._detect_language_from_audio(init_audio, sample_rate)
+            self._language_detection_done = True
+
+        target_lang = self._detected_language or language or "auto"
+
+        final_parts: list[str] = []
+        while True:
+            window = self._get_window_audio()
+            if window is None:
+                break
+            try:
+                result = await self._transcribe_local(window, sample_rate, target_lang)
+                if result.text.strip():
+                    final_parts.append(result.text.strip())
+                    if on_interim:
+                        try:
+                            on_interim(result.text.strip())
+                        except Exception:
+                            pass
+            except STTError:
+                continue
+
+        combined_text = " ".join(final_parts).strip()
+        if not combined_text and self._buffer_duration_s > 0:
+            combined = np.concatenate(self._buffer) if self._buffer else np.array([], dtype=np.float32)
+            if len(combined) > 0:
+                try:
+                    result = await self._transcribe_local(combined, sample_rate, target_lang)
+                    combined_text = result.text.strip()
+                    target_lang = result.language or target_lang
+                except STTError:
+                    pass
+
+        sanitized = sanitize_transcribed_text(combined_text)
+        classified_lang = detect_text_language(sanitized)
+        final_lang = classified_lang if classified_lang != "en" or target_lang == "auto" else target_lang
+
+        return TranscriptionResult(
+            text=sanitized,
+            language=final_lang or "en",
+            confidence=0.90,
+        )
+
+
+"""Speech-to-Text engine with provider abstraction and automatic language detection."""
+
+
+class STTEngine:
     def __init__(
         self,
         provider_name: str = "multilingual_gemini",

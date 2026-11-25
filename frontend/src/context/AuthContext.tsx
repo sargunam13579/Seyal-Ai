@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { User, Session } from '@supabase/supabase-js';
-import { supabase } from '../services/supabase';
+import { supabase, withTimeout } from '../services/supabase';
 
 import { api } from '../services/api';
 
@@ -126,9 +126,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const initSession = async () => {
       try {
-        // 1. Recover / verify persistent session from Supabase client
-        const { data: { session: existingSession } } = await supabase.auth.getSession();
-        
+        // Skip network Supabase checks when running in Local Guest mode
+        const cachedLocal = getCachedSession();
+        if (cachedLocal?.user?.id === 'local-guest-user-0000') {
+          if (isMounted) {
+            setSession(cachedLocal);
+            setUser(cachedLocal.user);
+            setLoading(false);
+          }
+          return;
+        }
+
+        // 1. Recover / verify persistent session from Supabase client without hanging offline
+        const { data: { session: existingSession } } = await withTimeout(
+          supabase.auth.getSession(),
+          2500,
+          { data: { session: cachedLocal }, error: null } as any,
+        );
+
         if (existingSession) {
           if (isMounted) {
             setSession(existingSession);
@@ -136,11 +151,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setLoading(false);
           }
 
-          // 2. Background verification: only sign out if the user was genuinely deleted from the DB
+          // 2. Background verification with short timeout so unreachable Supabase never blocks app startup
           try {
-            const { data: userData, error: userError } = await supabase.auth.getUser();
+            const { data: userData, error: userError } = await withTimeout(
+              supabase.auth.getUser(),
+              2500,
+              { data: { user: existingSession.user }, error: null } as any,
+            );
             if (userError) {
-              const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession();
+              const { data: refreshData, error: refreshError } = await withTimeout(
+                supabase.auth.refreshSession(),
+                2500,
+                { data: { session: null }, error: null } as any,
+              );
               if (refreshError) {
                 const msg = (refreshError.message || '').toLowerCase();
                 if (

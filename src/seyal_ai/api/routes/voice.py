@@ -169,14 +169,16 @@ async def synthesize_speech(
 
         audio_bytes = await tts.synthesize(body.text)
 
-        # Determine content type based on provider
-        content_type = "audio/mpeg" if settings.voice.tts_provider == "edge" else "audio/wav"
+        # Determine content type based on actual synthesized audio container (supports fallback to WAV)
+        is_wav = audio_bytes.startswith(b"RIFF") or settings.voice.tts_provider != "edge"
+        content_type = "audio/wav" if is_wav else "audio/mpeg"
+        filename = "speech.wav" if is_wav else "speech.mp3"
 
         return Response(
             content=audio_bytes,
             media_type=content_type,
             headers={
-                "Content-Disposition": "attachment; filename=speech.mp3",
+                "Content-Disposition": f"attachment; filename={filename}",
             },
         )
 

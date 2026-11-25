@@ -1,5 +1,5 @@
 import { apiClient, API_BASE } from './client';
-import { supabase } from '../supabase';
+import { getAccessTokenSafe } from '../supabase';
 
 export const computerUseApi = {
   // Conversational Computer-Use Agent
@@ -54,12 +54,12 @@ export const computerUseApi = {
     onDone?: (result: { conversation_id: string; narration: string; is_task: boolean; status: string; history?: any[]; steps_executed?: number }) => void,
     abortSignal?: AbortSignal,
   ): Promise<void> {
-    const { data: { session } } = await supabase.auth.getSession();
+    const accessToken = await getAccessTokenSafe();
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
     };
-    if (session?.access_token) {
-      headers['Authorization'] = `Bearer ${session.access_token}`;
+    if (accessToken) {
+      headers['Authorization'] = `Bearer ${accessToken}`;
     }
 
     const executeClientFallback = (promptGoal: string) => {

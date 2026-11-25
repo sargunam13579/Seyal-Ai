@@ -92,6 +92,12 @@ ignore = ["E501", "B008"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+    "unit: isolated tests for a function or component; external dependencies may be mocked",
+    "integration: exercises multiple real Seyal AI components together using local test resources",
+    "e2e: exercises a complete user workflow through application boundaries",
+    "live: requires explicitly configured external services or physical devices",
+]
 
 [tool.mypy]
 python_version = "3.12"

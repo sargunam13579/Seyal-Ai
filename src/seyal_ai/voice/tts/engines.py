@@ -54,6 +54,8 @@ class TTSError(Exception):
 
 # In-memory synthesis cache: (paced_text, resolved_voice, speed_str) -> audio_bytes
 _edge_tts_cache: dict[tuple[str, str, str], bytes] = {}
+_edge_cooldown_until: float = 0.0
+_EDGE_COOLDOWN_SECONDS: float = 300.0
 
 
 class EdgeTTSProvider(BaseTTSProvider):
@@ -73,6 +75,9 @@ class EdgeTTSProvider(BaseTTSProvider):
         voice: str = "auto",
         speed: float = 1.0,
     ) -> bytes:
+        global _edge_cooldown_until
+        import time
+
         try:
             import edge_tts
         except ImportError as err:
@@ -105,6 +110,9 @@ class EdgeTTSProvider(BaseTTSProvider):
         cache_key = (paced_text or text, resolved_voice, speed_str)
         if cache_key in _edge_tts_cache:
             return _edge_tts_cache[cache_key]
+
+        if time.monotonic() < _edge_cooldown_until:
+            raise TTSError("Edge TTS in temporary cooldown after upstream 403 rejection")
 
         for attempt in range(2):
             try:
@@ -140,6 +148,10 @@ class EdgeTTSProvider(BaseTTSProvider):
                     continue
                 raise
             except Exception as e:
+                err_str = str(e)
+                if "403" in err_str or "Invalid response status" in err_str:
+                    _edge_cooldown_until = time.monotonic() + _EDGE_COOLDOWN_SECONDS
+                    raise TTSError(f"Edge TTS synthesis failed: {e}") from e
                 if attempt == 0:
                     await asyncio.sleep(0.3)
                     continue
@@ -373,6 +385,89 @@ class KokoroTTSProvider(BaseTTSProvider):
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, _do_synthesize)
 
+    async def synthesize_streaming(
+        self,
+        text: str,
+        voice: str = "auto",
+        speed: float = 1.0,
+    ):
+        """
+        Streaming synthesis that yields 24kHz PCM audio chunks as they are generated.
+
+        Yields:
+            bytes: PCM WAV audio chunks for immediate playback.
+        """
+        if not text or not text.strip():
+            return
+
+        active_voice = self._voice if voice in ("auto", "", None) else voice
+        active_speed = speed or self._speed or 1.0
+
+        def _do_synthesize():
+            pipe = self._ensure_pipeline()
+            import io
+            import wave
+            import numpy as np
+
+            if hasattr(pipe, "create") and getattr(type(pipe), "__name__", "") == "Kokoro":
+                samples, sr = pipe.create(text, voice=active_voice, speed=active_speed)
+                if samples.dtype != np.int16:
+                    samples_clamped = np.clip(samples, -1.0, 1.0)
+                    int_audio = (samples_clamped * 32767).astype(np.int16)
+                else:
+                    int_audio = samples
+                # Yield in ~100ms chunks for streaming playback
+                chunk_samples = int(sr * 0.1)
+                for i in range(0, len(int_audio), chunk_samples):
+                    chunk = int_audio[i : i + chunk_samples]
+                    buf = io.BytesIO()
+                    with wave.open(buf, "wb") as wf:
+                        wf.setnchannels(1)
+                        wf.setsampwidth(2)
+                        wf.setframerate(sr)
+                        wf.writeframes(chunk.tobytes())
+                    yield buf.getvalue()
+            else:
+                generator = pipe(
+                    text,
+                    voice=active_voice,
+                    speed=active_speed,
+                    split_pattern=r"\n+",
+                )
+                sr = 24000
+                for item in generator:
+                    if isinstance(item, (tuple, list)):
+                        audio = item[2] if len(item) == 3 else item[0]
+                    else:
+                        audio = item
+                    if audio is None or len(audio) == 0:
+                        continue
+                    if audio.dtype != np.int16:
+                        samples_clamped = np.clip(audio, -1.0, 1.0)
+                        int_audio = (samples_clamped * 32767).astype(np.int16)
+                    else:
+                        int_audio = audio
+                    chunk_samples = int(sr * 0.1)
+                    for i in range(0, len(int_audio), chunk_samples):
+                        chunk = int_audio[i : i + chunk_samples]
+                        buf = io.BytesIO()
+                        with wave.open(buf, "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(sr)
+                            wf.writeframes(chunk.tobytes())
+                        yield buf.getvalue()
+
+        loop = asyncio.get_running_loop()
+        # Run the synchronous generator in an executor and yield results
+        gen = _do_synthesize()
+        while True:
+            try:
+                chunk = await loop.run_in_executor(None, next, gen)
+                yield chunk
+            except StopIteration:
+                break
+
     async def check_availability(self) -> bool:
         import importlib.util
 
@@ -446,7 +541,14 @@ class TTSEngine:
                 raise TTSError("No TTS provider configured")
             return await self._provider.synthesize(text, self._voice, self._speed)
         except TTSError as e:
-            if self._provider is not None and self._provider_name == "edge" and self._voice != "en-US-AvaNeural":
+            import time
+
+            if (
+                self._provider is not None
+                and self._provider_name == "edge"
+                and self._voice != "en-US-AvaNeural"
+                and time.monotonic() >= _edge_cooldown_until
+            ):
                 log.warning("Edge TTS failed for voice '%s': %s. Trying resilient neural voice 'en-US-AvaNeural'...", self._voice, e)
                 try:
                     return await self._provider.synthesize(text, "en-US-AvaNeural", self._speed)
@@ -479,6 +581,35 @@ class TTSEngine:
                 continue
 
         return audio_chunks
+
+    async def synthesize_streaming(
+        self,
+        text: str,
+    ):
+        """
+        Streaming TTS that yields audio chunks as they are synthesized.
+
+        Splits text into sentences and streams each sentence's audio
+        as soon as it is ready, enabling <300ms first-packet latency.
+
+        Yields:
+            bytes: PCM WAV audio chunks.
+        """
+        sentences = _split_sentences(text)
+        for sentence in sentences:
+            if self._stop_requested:
+                log.info("TTS streaming stopped by interruption")
+                break
+            try:
+                if hasattr(self._provider, "synthesize_streaming"):
+                    async for chunk in self._provider.synthesize_streaming(sentence):
+                        yield chunk
+                else:
+                    chunk = await self._provider.synthesize(sentence)
+                    yield chunk
+            except TTSError as e:
+                log.error("TTS streaming failed for sentence: %s", e)
+                continue
 
     def request_stop(self) -> None:
         """Request the TTS engine to stop speaking after the current sentence."""

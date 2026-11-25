@@ -47,6 +47,7 @@ console = Console(theme=SEYAL_AI_THEME, safe_box=True, legacy_windows=False)
 # ---------------------------------------------------------------------------
 
 _configured = False
+_file_configured = False
 
 
 def setup_logging(
@@ -63,31 +64,31 @@ def setup_logging(
     Returns:
         The root 'seyal_ai' logger instance.
     """
-    global _configured
-    if _configured:
-        return logging.getLogger("seyal_ai")
-
+    global _configured, _file_configured
     log_level = getattr(logging, level.upper(), logging.INFO)
     logger = logging.getLogger("seyal_ai")
-    logger.setLevel(log_level)
-    logger.propagate = False
 
-    # --- Rich console handler (beautiful terminal output) ---
-    rich_handler = RichHandler(
-        console=console,
-        show_time=True,
-        show_path=False,
-        rich_tracebacks=True,
-        tracebacks_show_locals=True,
-        markup=True,
-        log_time_format="[%H:%M:%S]",
-    )
-    rich_handler.setLevel(log_level)
-    rich_handler.setFormatter(logging.Formatter("%(message)s"))
-    logger.addHandler(rich_handler)
+    if not _configured:
+        logger.setLevel(log_level)
+        logger.propagate = False
 
-    # --- File handler (structured, for debugging) ---
-    if log_file:
+        # --- Rich console handler (beautiful terminal output) ---
+        rich_handler = RichHandler(
+            console=console,
+            show_time=True,
+            show_path=False,
+            rich_tracebacks=True,
+            tracebacks_show_locals=True,
+            markup=True,
+            log_time_format="[%H:%M:%S]",
+        )
+        rich_handler.setLevel(log_level)
+        rich_handler.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(rich_handler)
+        _configured = True
+
+    # --- File handler (attach even if get_logger() initialized console earlier at import time) ---
+    if log_file and not _file_configured:
         log_path = Path(log_file)
         log_path.parent.mkdir(parents=True, exist_ok=True)
         file_handler = logging.FileHandler(log_path, encoding="utf-8")
@@ -98,12 +99,12 @@ def setup_logging(
         )
         file_handler.setFormatter(file_formatter)
         logger.addHandler(file_handler)
+        _file_configured = True
 
     # Suppress noisy third-party loggers
     for noisy in ("httpx", "httpcore", "sqlalchemy.engine"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
-    _configured = True
     logger.debug("Seyal AI logging initialized (level=%s)", level)
     return logger
 

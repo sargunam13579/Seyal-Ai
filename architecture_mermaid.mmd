@@ -1,0 +1,123 @@
+%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#1a1a2e', 'primaryBorderColor': '#16213e', 'primaryContentColor': '#e0e0e0' }}}%%
+flowchart TD
+    %% User Layer
+    user[User]:::user
+
+    %% Frontend Layer
+    subgraph FRONTEND [Frontend (React + Electron)]
+        direction TB
+        chat_ui[Chat UI]:::frontend
+        voice_ui[Voice Visualizer]:::frontend
+        terminal_ui[Terminal UI]:::frontend
+        lifeos_ui[Life OS UI]:::frontend
+        devices_ui[Device Manager]:::frontend
+        config_ui[Settings/Config]:::frontend
+    end
+
+    %% Electron Bridge
+    electron_bridge[Electron Main Process]:::security
+    preload[Preload Script (contextBridge)]:::security
+    ipc[IPC Calls]:::security
+
+    %% Backend Layer
+    subgraph BACKEND [Backend (FastAPI + Python)]
+        direction TB
+        api_server[FastAPI Server]:::api
+        routes[API Routes]:::api
+            routes -->|research/| research_agent[Research Agent]:::agent
+            routes -->|personal/| personal_agent[Personal Agent]:::agent
+            routes -->|life_os/| lifeos_agent[Life OS Agent]:::lifeos
+            routes -->|company/| company_agent[Company/Multi-Agent]:::agent
+        brain[Core Brain & Orchestrator]:::agent
+        context[Conversation Context]:::agent
+        db[Database Operations]:::security
+        models[Pydantic V2 Models]:::api
+    end
+
+    %% Voice Pipeline Layer
+    subgraph VOICE_PIPE [Voice Pipeline]
+        direction TB
+        wake_word[Wake Word Detection]:::voice
+        stt[STT (Whisper)]:::voice
+        vad[VAD (Poisson)]:::voice
+        tts[TTS (Kokoro)]:::voice
+        visualizer[Voice Visualizer (Canvas)]:::voice
+        audio_out[Audio Output]:::voice
+    end
+
+    %% Life OS Layer
+    subgraph LIFEOS [Personal Life OS]
+        direction TB
+        calendar[Calendar]:::lifeos
+        email[Email Triage (4 Categories)]:::lifeos
+        vault[Vault (AES-256-GCM)]:::lifeos
+        scheduler[Proactive Scheduler]:::lifeos
+        briefing[Daily Briefing]:::lifeos
+    end
+
+    %% CI/CD Layer
+    subgraph CI_CD [CI/CD Pipeline]
+        direction TB
+        git[Git Repository]:::ci
+        ci_workflow[GitHub Actions]:::ci
+        lint[Lint (Ruff + Pyright)]:::ci
+        test[Pytest Tests]:::ci
+        build[PyInstaller/Electron Build]:::ci
+        release[GitHub Release]:::ci
+    end
+
+    %% Connections - User Input
+    user -->|Text Input| chat_ui
+    user -->|Voice Command| wake_word
+    user -->|Voice Input| stt
+
+    %% Connections - Frontend to Backend
+    chat_ui -->|SSE Stream| api_server
+    voice_ui -->|Audio Control| electron_bridge
+    terminal_ui -->|CLI Commands| electron_bridge
+    lifeos_ui -->|Calendar/Email/Vault| electron_bridge
+    config_ui -->|Settings| electron_bridge
+    electron_bridge -->|IPC| preload
+    preload -->|contextBridge| chat_ui
+    preload -->|contextBridge| voice_ui
+    preload -->|contextBridge| terminal_ui
+
+    %% Connections - Backend Processing
+    api_server -->|HTTP Request| routes
+    routes -->|Query/Task| brain
+    brain -->|Context + Memory| context
+    brain -->|Route to Agent| personal_agent
+    brain -->|Research Query| research_agent
+    brain -->|Life OS Task| lifeos_agent
+    brain -->|Company Ops| company_agent
+    personal_agent -->|Response| brain
+    research_agent -->|Extracted Data| brain
+    lifeos_agent -->|Calendar/Email/Vault| brain
+    company_agent -->|Agent Messages| brain
+    brain -->|API Response| api_server
+
+    %% Connections - Voice Pipeline
+    stt -->|Text| brain
+    vad -->|Voice Activity| brain
+    brain -->|TTS Text| tts
+    tts -->|Audio| audio_out
+    visualizer -->|Frequency Data| brain
+    audio_out -->|Sound| User
+
+    %% Connections - Life OS
+    calendar -->|Events/Tasks| brain
+    email -->|Messages| brain
+    vault -->|Encrypted Data| brain
+    scheduler -->|Scheduled Tasks| brain
+    brain -->|Briefing| briefing
+
+    %% Connections - CI/CD
+    git -->|Push/Tag| ci_workflow
+    ci_workflow -->|Lint| lint
+    ci_workflow -->|Test| test
+    ci_workflow -->|Build| build
+    build -->|Artifacts| release
+    release -->|Published| git
+
+    %% Class Assignments
+    class user,chat_ui,voice_ui,terminal_ui,lifeos_ui,devices_ui,config_ui,api_server,routes,brain,context,models,stt,vad,tts,visualizer,audio_out,calendar,email,vault,scheduler,briefing,user

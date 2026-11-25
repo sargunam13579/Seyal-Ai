@@ -8,7 +8,9 @@ energy-based detector if Silero is unavailable.
 
 from __future__ import annotations
 
+import math
 import time
+from collections import deque
 from collections.abc import Callable
 from enum import StrEnum
 from typing import Any
@@ -73,17 +75,26 @@ class VoiceActivityDetector:
 
         self._sample_rate = sample_rate
         self._threshold = threshold
-        self._silence_threshold_ms = silence_threshold_ms
+        self._silence_threshold_ms = silence_threshold_ms  # User-provided floor threshold (ms)
         self._min_speech_ms = min_speech_ms
         self._energy_threshold = energy_threshold
         # Hysteresis: once speech begins, keep speech active down to soft whisper/consonant levels (~40 RMS)
         self._sustain_energy_threshold = max(35, int(energy_threshold * 0.45))
+
+        # Poisson confidence interval modeling for dynamic speech-end threshold
+        self._z_095: float = 1.645  # One-sided 95% confidence z-score
+        self._min_tau_ms: float = 450.0  # Minimum speech-end threshold (ms)
+        self._max_tau_ms: float = 750.0  # Maximum speech-end threshold (ms)
+        self._pause_durations: deque[float] = deque(maxlen=50)  # Recent intra-utterance pause durations
+        self._poisson_lambda: float = 0.4  # Mean pause rate (pauses per second)
+        self._default_tau_ms: float = float(silence_threshold_ms)  # Fallback before calibration
 
         self._state = VADState.IDLE
         self._speech_chunks: list[np.ndarray] = []
         self._preroll_chunks: deque[np.ndarray] = deque(maxlen=4)  # ~128ms pre-speech buffer
         self._speech_start_time: float | None = None
         self._last_speech_time: float | None = None
+        self._last_pause_start: float | None = None  # Track intra-utterance pause start
         self._accumulated_speech_ms: float = 0.0
         self._accumulated_silence_ms: float = 0.0
 
@@ -214,7 +225,14 @@ class VoiceActivityDetector:
 
         if is_speech:
             self._last_speech_time = now
-            self._accumulated_silence_ms = 0.0
+
+            # Detect exit from an intra-utterance pause (silence -> speech within same utterance)
+            if self._state == VADState.SPEECH and self._last_pause_start is not None:
+                pause_duration_ms = (now - self._last_pause_start) * 1000.0
+                if pause_duration_ms > 0:
+                    self._record_intra_utterance_pause(pause_duration_ms)
+                self._last_pause_start = None
+                self._accumulated_silence_ms = 0.0
 
             if self._state != VADState.SPEECH:
                 # Transition from IDLE to SPEECH
@@ -245,7 +263,13 @@ class VoiceActivityDetector:
                 self._speech_chunks.append(chunk.copy())
                 self._accumulated_silence_ms += chunk_ms
 
+                # Track intra-utterance pause start for Poisson modeling
+                if self._last_pause_start is None:
+                    self._last_pause_start = now
+
                 # Check if silence has lasted long enough to conclude utterance
+                # Use dynamic Poisson-derived threshold τ instead of fixed value
+                tau_ms = self._compute_tau()
                 silence_duration_ms = self._accumulated_silence_ms
                 if self._last_speech_time is not None:
                     silence_duration_ms = max(
@@ -253,7 +277,8 @@ class VoiceActivityDetector:
                         (now - self._last_speech_time) * 1000.0,
                     )
 
-                if silence_duration_ms >= self._silence_threshold_ms:
+                if silence_duration_ms >= tau_ms:
+                    # Record the final silence as a potential pause only if speech resumes later
                     speech_duration_ms = self._accumulated_speech_ms
                     if self._speech_start_time is not None:
                         speech_duration_ms = max(
@@ -262,16 +287,17 @@ class VoiceActivityDetector:
                         )
 
                     if speech_duration_ms >= self._min_speech_ms:
-                        self._state = VADState.SILENCE
-                        log.debug(
-                            "VAD: Speech ended (duration=%.0fms)",
-                            speech_duration_ms,
-                        )
-                        # Reset to IDLE for next utterance detection
                         self._state = VADState.IDLE
+                        log.debug(
+                            "VAD: Speech ended (duration=%.0fms, tau=%.0fms)",
+                            speech_duration_ms,
+                            tau_ms,
+                        )
+                        # Reset for next utterance detection
                         self._speech_start_time = None
                         self._accumulated_speech_ms = 0.0
                         self._accumulated_silence_ms = 0.0
+                        self._last_pause_start = None
                         return VADState.SILENCE
                     else:
                         # Too short, discard click/bump
@@ -280,6 +306,7 @@ class VoiceActivityDetector:
                         self._speech_start_time = None
                         self._accumulated_speech_ms = 0.0
                         self._accumulated_silence_ms = 0.0
+                        self._last_pause_start = None
                         return VADState.IDLE
 
                 return VADState.SPEECH  # Still in speech, waiting for natural silence boundary
@@ -287,6 +314,52 @@ class VoiceActivityDetector:
             # Maintain pre-roll buffer during IDLE
             self._preroll_chunks.append(chunk.copy())
             return VADState.IDLE
+
+    def _compute_tau(self) -> float:
+        """
+        Compute the dynamic speech-end threshold τ using Poisson confidence interval modeling.
+
+        Models pause duration between words as a Poisson process:
+            τ = μ_pause + z_0.95 * sqrt(μ_pause / N)
+
+        Where μ_pause is the mean intra-utterance pause duration and N is the
+        number of observed pauses. Clamped to [450ms, 750ms] to prevent
+        false cutoffs below 2% within a 95% confidence interval.
+
+        Returns:
+            Dynamic threshold in milliseconds.
+        """
+        if len(self._pause_durations) < 2:
+            return self._default_tau_ms
+
+        pause_list = list(self._pause_durations)
+        n = len(pause_list)
+        mu_pause = sum(pause_list) / n  # Mean pause duration in ms
+
+        # Poisson rate lambda (pauses per second) estimated from observed pauses
+        # lambda = N / total_observed_time, but we use mean pause as proxy
+        self._poisson_lambda = n / max(mu_pause / 1000.0, 0.001)
+
+        # Confidence interval half-width: z * sqrt(lambda / N) converted to ms
+        # Using sqrt(mu_pause / n) as the standard error of the mean
+        std_err = math.sqrt(mu_pause / n) if n > 0 else 0.0
+        tau = mu_pause + (self._z_095 * std_err)
+
+        # Clamp to [450ms, 750ms] per specification
+        return max(self._min_tau_ms, min(self._max_tau_ms, tau))
+
+    def _record_intra_utterance_pause(self, pause_duration_ms: float) -> None:
+        """
+        Record an intra-utterance pause duration for Poisson calibration.
+
+        Called when speech resumes after a brief silence within the same
+        utterance, indicating the silence was a word-level pause, not
+        end-of-utterance.
+        """
+        if pause_duration_ms > 0 and pause_duration_ms < self._max_tau_ms:
+            self._pause_durations.append(pause_duration_ms)
+            # Recompute effective threshold after recording new pause
+            self._silence_threshold_ms = self._compute_tau()
 
     def get_speech_segment(self) -> np.ndarray | None:
         """

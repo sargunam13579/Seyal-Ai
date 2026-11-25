@@ -1,5 +1,5 @@
 import { apiClient, API_BASE } from './client';
-import { supabase } from '../supabase';
+import { getAccessTokenSafe } from '../supabase';
 import type {
   ChatResponse,
   ConversationSummary,
@@ -59,10 +59,10 @@ export const chatApi = {
       formData.append('files', file);
     }
 
-    const { data: { session } } = await supabase.auth.getSession();
+    const accessToken = await getAccessTokenSafe();
     const headers: Record<string, string> = {};
-    if (session?.access_token) {
-      headers['Authorization'] = `Bearer ${session.access_token}`;
+    if (accessToken) {
+      headers['Authorization'] = `Bearer ${accessToken}`;
     }
 
     const response = await fetch(`${API_BASE}/chat/stream`, {

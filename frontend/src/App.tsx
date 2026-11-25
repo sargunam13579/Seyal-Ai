@@ -314,6 +314,13 @@ const AuthenticatedApp: React.FC = () => {
       return;
     }
 
+    // Local Guest Mode operates offline without a Supabase JWT; skip /profile/me check
+    if (userId === 'local-guest-user-0000' || session?.access_token === 'local-offline-session-token') {
+      setProfileSetupRequired(false);
+      checkedUserIdRef.current = userId;
+      return;
+    }
+
     // If profile has already been verified for this logged-in user, do not re-sync
     if (checkedUserIdRef.current === userId) {
       return;

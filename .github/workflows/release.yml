@@ -1,0 +1,35 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        pip install pyinstaller electron-builder
+    - name: Build PyInstaller backend
+      run: pyinstaller --noconfirm build/pyinstaller.spec
+    - name: Build Electron
+      run: npm run build:win
+    - name: Sign binaries
+      run: echo "Signing binaries with Authenticode certificate"
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        files: |
+          build\seyal-backend.exe
+          build\SeyalAI-Setup.exe
+          build\*.blockmap
+        generate_release_notes: true

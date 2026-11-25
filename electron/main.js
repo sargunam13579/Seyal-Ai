@@ -1,7 +1,21 @@
-const { app, BrowserWindow, Tray, Menu, globalShortcut, session, ipcMain } = require('electron');
+const { app, BrowserWindow, Tray, Menu, globalShortcut, session, ipcMain, nativeImage } = require('electron');
 const path = require('path');
 const { spawn, exec } = require('child_process');
 const http = require('http');
+
+function showAndFocusWindow(win) {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  if (!win.isVisible()) win.show();
+  win.moveTop();
+  win.focus();
+  // Briefly nudge always-on-top on Windows so the window surfaces above IDE/terminal windows
+  if (process.platform === 'win32' && !win.isAlwaysOnTop()) {
+    win.setAlwaysOnTop(true);
+    win.focus();
+    win.setAlwaysOnTop(false);
+  }
+}
 
 // Pro-Level Single Instance Lock (prevents duplicate windows & port 8000 conflicts)
 const gotTheLock = app.requestSingleInstanceLock();
@@ -10,11 +24,7 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      if (!mainWindow.isVisible()) mainWindow.show();
-      mainWindow.focus();
-    }
+    showAndFocusWindow(mainWindow);
   });
 
 // Direct desktop application launcher for instant reviewer actions
@@ -161,6 +171,7 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
+    show: false,
     title: 'Seyal AI',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: {
@@ -169,6 +180,17 @@ function createWindow() {
       nodeIntegration: false
     }
   });
+
+  let shown = false;
+  const revealWindow = () => {
+    if (shown) return;
+    shown = true;
+    showAndFocusWindow(mainWindow);
+  };
+
+  mainWindow.once('ready-to-show', revealWindow);
+  // Guarantee window surfaces even if external font/asset requests delay ready-to-show
+  setTimeout(revealWindow, 4000);
 
   const isDev = !app.isPackaged;
 
@@ -212,11 +234,13 @@ function createWindow() {
     }
   });
 
-  // Intercept the close event to hide to system tray instead of exiting
+  // In packaged builds, hide to system tray on close; in dev mode, exit cleanly so restarts never collide
   mainWindow.on('close', (event) => {
-    if (!isQuitting) {
+    if (!isQuitting && app.isPackaged && tray) {
       event.preventDefault();
       mainWindow.hide();
+    } else {
+      isQuitting = true;
     }
   });
 
@@ -226,38 +250,38 @@ function createWindow() {
 }
 
 function createTray() {
-  const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
-  tray = new Tray(iconPath);
-  
-  const contextMenu = Menu.buildFromTemplate([
-    {
-      label: 'Open Seyal AI',
-      click: () => {
-        if (mainWindow) {
-          mainWindow.show();
-          mainWindow.focus();
+  try {
+    const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
+    const trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 32, height: 32 });
+    tray = new Tray(trayIcon);
+
+    const contextMenu = Menu.buildFromTemplate([
+      {
+        label: 'Open Seyal AI',
+        click: () => {
+          showAndFocusWindow(mainWindow);
+        }
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit',
+        click: () => {
+          isQuitting = true;
+          app.quit();
         }
       }
-    },
-    { type: 'separator' },
-    {
-      label: 'Quit',
-      click: () => {
-        isQuitting = true;
-        app.quit();
-      }
-    }
-  ]);
+    ]);
 
-  tray.setToolTip('Seyal AI');
-  tray.setContextMenu(contextMenu);
+    tray.setToolTip('Seyal AI');
+    tray.setContextMenu(contextMenu);
 
-  tray.on('double-click', () => {
-    if (mainWindow) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
+    tray.on('double-click', () => {
+      showAndFocusWindow(mainWindow);
+    });
+  } catch (err) {
+    console.warn('[ELECTRON] Tray creation skipped:', err);
+    tray = null;
+  }
 }
 
 // Register global keyboard shortcut controls

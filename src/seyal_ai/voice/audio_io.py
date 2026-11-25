@@ -25,6 +25,10 @@ log = get_logger("voice.audio_io")
 AudioCallback = Callable[[np.ndarray], None]
 
 
+class AudioDeviceError(RuntimeError):
+    """Raised when an audio device (microphone/speaker) is unavailable or fails."""
+
+
 class AudioRecorder:
     """
     Captures microphone audio into a thread-safe queue.
@@ -52,7 +56,7 @@ class AudioRecorder:
         self._channels = channels
         self._chunk_size = int(sample_rate * chunk_duration_ms / 1000)
         self._dtype = dtype
-        self._audio_queue: queue.Queue[np.ndarray] = queue.Queue()
+        self._audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=100)
         self._stream: Any = None
         self._is_recording = False
         self._callbacks: list[AudioCallback] = []
@@ -91,7 +95,7 @@ class AudioRecorder:
         try:
             import sounddevice as sd
         except ImportError as err:
-            raise RuntimeError(
+            raise AudioDeviceError(
                 "sounddevice is required for voice input. "
                 "Install with: pip install seyal-ai[voice]"
             ) from err

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { supabase } from '../supabase';
+import { getAccessTokenSafe } from '../supabase';
 
 export const resolveApiBase = (): string => {
   if (typeof window !== 'undefined') {
@@ -34,9 +34,9 @@ apiClient.interceptors.request.use(async (config) => {
     return config;
   }
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session?.access_token) {
-      config.headers.Authorization = `Bearer ${session.access_token}`;
+    const accessToken = await getAccessTokenSafe();
+    if (accessToken) {
+      config.headers.Authorization = `Bearer ${accessToken}`;
     }
   } catch (err) {
     console.warn('[API] Failed to retrieve session for request:', err);
