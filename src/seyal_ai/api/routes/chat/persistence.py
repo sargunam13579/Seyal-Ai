@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+
 from seyal_ai.utils.logging import get_logger
 
 log = get_logger("api.chat.persistence")
@@ -22,8 +23,10 @@ async def _persist_chat_turn(
     """Non-blocking background helper to persist chat conversation and messages to Supabase database."""
     try:
         from sqlalchemy import select
+
         from seyal_ai.database.engine import get_session
-        from seyal_ai.database.models import Session as DBSession, User
+        from seyal_ai.database.models import Session as DBSession
+        from seyal_ai.database.models import User
         from seyal_ai.database.repositories.conversation import ConversationRepository
 
         async with get_session() as session:

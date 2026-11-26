@@ -9,7 +9,6 @@ and strict command parameter isolation.
 from __future__ import annotations
 
 import time
-from typing import Any
 
 from seyal_ai.agents.devices.adb_client import ADBClient
 from seyal_ai.agents.devices.models import (

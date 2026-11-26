@@ -8,7 +8,6 @@ SSRF, DNS rebinding, and runaway infinite navigation loops.
 from __future__ import annotations
 
 import time
-from typing import Any
 
 from seyal_ai.agents.browser.driver import EphemeralBrowserSession
 from seyal_ai.agents.browser.models import (

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+
 from fastapi import HTTPException
 
 from seyal_ai.api.schemas import (
@@ -66,6 +67,7 @@ async def purge_all_conversations() -> dict[str, Any]:
     """Permanently delete all stored conversations, messages, and tool records from the local database."""
     try:
         from sqlalchemy import delete
+
         from seyal_ai.database.models import Conversation, Message, ToolCall, ToolResult
 
         async with get_session() as session:

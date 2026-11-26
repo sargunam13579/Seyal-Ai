@@ -131,6 +131,7 @@ class Plan:
     started_at: float | None = None
     completed_at: float | None = None
     error: str | None = None
+    permission_state: str | None = None
 
     @property
     def total_steps(self) -> int:

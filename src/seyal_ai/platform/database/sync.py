@@ -35,11 +35,13 @@ from seyal_ai.platform.database.models import (
     Base,
     Conversation,
     Message,
-    Session as DBSession,
     SyncOutbox,
     ToolCall,
     ToolResult,
     User,
+)
+from seyal_ai.platform.database.models import (
+    Session as DBSession,
 )
 from seyal_ai.utils.logging import get_logger
 
@@ -192,15 +194,14 @@ class DatabaseSyncManager:
                         if item.entity_type == "conversation":
                             await self._push_single_conversation_to_cloud(item.entity_id, cloud_session)
 
-                    elif item.action == "UPDATE":
-                        if item.entity_type == "conversation" and item.payload:
-                            c_res = await cloud_session.execute(
-                                select(Conversation).where(Conversation.id == item.entity_id)
-                            )
-                            c = c_res.scalar_one_or_none()
-                            if c:
-                                c.summary = item.payload.get("summary")
-                                await cloud_session.flush()
+                    elif item.action == "UPDATE" and item.entity_type == "conversation" and item.payload:
+                        c_res = await cloud_session.execute(
+                            select(Conversation).where(Conversation.id == item.entity_id)
+                        )
+                        c = c_res.scalar_one_or_none()
+                        if c:
+                            c.summary = item.payload.get("summary")
+                            await cloud_session.flush()
 
                     successful_ids.append(item.id)
                 except Exception as err:

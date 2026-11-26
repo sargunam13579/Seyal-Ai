@@ -8,11 +8,9 @@ and ephemeral per-session state isolation.
 from __future__ import annotations
 
 import uuid
-from typing import Any
 from urllib.parse import urlparse
 
 from seyal_ai.agents.browser.dom import SemanticDOMExtractor
-from seyal_ai.agents.browser.models import SSRFBlockedException
 from seyal_ai.agents.browser.ssrf import SSRFGuard
 from seyal_ai.utils.logging import get_logger
 
@@ -87,7 +85,7 @@ class EphemeralBrowserSession:
             f"Connection: close\r\n"
             f"{cookie_header}"
             f"\r\n"
-        ).encode("utf-8")
+        ).encode()
 
         # 3. Transmit request and read response
         response_bytes = bytearray()

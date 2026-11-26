@@ -8,7 +8,7 @@ and FastAPI dependencies for protecting REST API endpoints.
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any
 
 import jwt
 from fastapi import Depends, HTTPException, Request, status
@@ -51,7 +51,7 @@ class SupabaseUser:
 def decode_supabase_jwt(
     token: str,
     secret: str,
-) -> Optional[dict[str, Any]]:
+) -> dict[str, Any] | None:
     """
     Decode and cryptographically verify a Supabase JWT token.
     Signature verification is mandatory and cannot be bypassed.
@@ -98,7 +98,7 @@ def decode_supabase_jwt(
         return None
 
 
-def verify_supabase_token(token: str, settings: Optional[SeyalAiSettings] = None) -> Optional[SupabaseUser]:
+def verify_supabase_token(token: str, settings: SeyalAiSettings | None = None) -> SupabaseUser | None:
     """
     Verify token and return a SupabaseUser object.
     Strictly validates cryptographic signature against the configured JWT secret.
@@ -135,7 +135,7 @@ def verify_supabase_token(token: str, settings: Optional[SeyalAiSettings] = None
 
 async def get_current_user(
     request: Request,
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security_bearer),
 ) -> SupabaseUser:
     """
     FastAPI dependency to extract and verify the current authenticated Supabase user.

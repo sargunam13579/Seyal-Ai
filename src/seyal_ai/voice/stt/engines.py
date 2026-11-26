@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from seyal_ai.utils.logging import get_logger
+
 from .markers import detect_text_language
 from .sanitizer import _audio_to_wav_bytes, sanitize_transcribed_text
 

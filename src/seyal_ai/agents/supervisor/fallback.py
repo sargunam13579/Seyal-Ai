@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Callable, Coroutine
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 from seyal_ai.platform.security.audit import AuditLogger
 from seyal_ai.utils.logging import get_logger
@@ -60,7 +61,7 @@ class LLMFallbackHandler:
             result = await asyncio.wait_for(primary_call(), timeout=self.first_token_timeout)
             return result, self.primary_provider
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             log.warning(
                 "Primary provider %s timed out (> %ss). Aborting transport cleanly.",
                 self.primary_provider,
@@ -81,7 +82,7 @@ class LLMFallbackHandler:
             return result, self.secondary_provider
         except Exception as e:
             log.error("Secondary provider %s also failed: %s", self.secondary_provider, e)
-            raise FallbackError(f"All LLM providers failed. Primary and {self.secondary_provider} error: {e}")
+            raise FallbackError(f"All LLM providers failed. Primary and {self.secondary_provider} error: {e}") from e
 
     async def _log_billing_uncertainty(self, reason: str) -> None:
         """Record explicit audit log entry for potential provider costs on abort."""

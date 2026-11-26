@@ -12,7 +12,6 @@ from __future__ import annotations
 import ipaddress
 import socket
 import ssl
-from typing import Any
 from urllib.parse import urlparse
 
 from seyal_ai.agents.browser.models import SSRFBlockedException
@@ -80,11 +79,7 @@ class SSRFGuard:
             return False
 
         # Explicit subnet checks
-        for net in FORBIDDEN_NETWORKS:
-            if ip_obj in net:
-                return False
-
-        return True
+        return all(ip_obj not in net for net in FORBIDDEN_NETWORKS)
 
     @classmethod
     def resolve_and_verify(cls, hostname: str, port: int = 443) -> str:
@@ -127,8 +122,8 @@ class SSRFGuard:
             ip_str = str(sockaddr[0])
             try:
                 ip_obj = ipaddress.ip_address(ip_str)
-            except ValueError:
-                raise SSRFBlockedException(f"Invalid resolved IP '{ip_str}' from '{hostname}'.")
+            except ValueError as e:
+                raise SSRFBlockedException(f"Invalid resolved IP '{ip_str}' from '{hostname}'.") from e
 
             if not cls.is_safe_ip(ip_obj):
                 log.warning("SSRF blocked: '%s' resolved to forbidden IP %s", hostname, ip_str)

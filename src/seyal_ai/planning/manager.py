@@ -11,7 +11,6 @@ import re
 import time
 from typing import Any
 
-
 from seyal_ai.core.confirmation import ConfirmationManager
 from seyal_ai.llm.router import ModelRouter
 from seyal_ai.planning.cancellation import CancellationManager

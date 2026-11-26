@@ -8,13 +8,14 @@ implementation under `seyal_ai.platform.memory.*`.
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.memory as _canonical_memory
-import seyal_ai.platform.memory.types as _canonical_types
-import seyal_ai.platform.memory.privacy as _canonical_privacy
-import seyal_ai.platform.memory.vector_store as _canonical_vector_store
-import seyal_ai.platform.memory.storage as _canonical_storage
 import seyal_ai.platform.memory.context_resolver as _canonical_context_resolver
 import seyal_ai.platform.memory.manager as _canonical_manager
+import seyal_ai.platform.memory.privacy as _canonical_privacy
+import seyal_ai.platform.memory.storage as _canonical_storage
+import seyal_ai.platform.memory.types as _canonical_types
+import seyal_ai.platform.memory.vector_store as _canonical_vector_store
 
 # Alias all legacy module paths to canonical platform instances
 sys.modules.setdefault("seyal_ai.memory", _canonical_memory)

@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
-
 from seyal_ai.utils.logging import get_logger
 
 log = get_logger("research.extractor")
@@ -90,7 +88,7 @@ def cross_reference_claims(claim_lists: list[list[dict[str, Any]]]) -> dict[str,
     conflicting: list[dict[str, Any]] = []
     unique: list[dict[str, Any]] = []
 
-    for h, claim_group in groups.items():
+    for claim_group in groups.values():
         if len(claim_group) >= 2:
             # Consensus: same claim appears in multiple sources
             representative = claim_group[0]

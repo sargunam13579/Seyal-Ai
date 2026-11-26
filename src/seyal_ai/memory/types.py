@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.memory.types as _canonical_types
 
 sys.modules.setdefault("seyal_ai.memory.types", _canonical_types)

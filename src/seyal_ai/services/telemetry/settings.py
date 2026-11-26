@@ -33,7 +33,7 @@ class SettingsTelemetryMixin:
             voice = getattr(settings.voice.tts, "voice", "en-US-AvaMultilingualNeural") or "en-US-AvaMultilingualNeural"
             speed = float(getattr(settings.voice.tts, "speed", 1.0) or 1.0)
             lang = getattr(settings.voice, "language", "auto") or "auto"
-            enabled = bool(getattr(settings.voice, "enabled", True))
+            enabled = getattr(settings.voice, "enabled", True)
 
             name_map = {
                 "en-US-AvaMultilingualNeural": "Breeze (Universal Female)",
@@ -238,7 +238,7 @@ class SettingsTelemetryMixin:
 
     def get_unified_settings_snapshot(self) -> dict[str, Any]:
         """Aggregates all Settings tabs state into a unified snapshot in < 5ms."""
-        task_mgr_ov = getattr(self, "get_task_manager_overview", lambda: {})()
+        task_mgr_ov: dict[str, Any] = getattr(self, "get_task_manager_overview", lambda: {})()
         return {
             "voice": self.get_voice_settings(),
             "permissions": self.get_permissions_overview(),

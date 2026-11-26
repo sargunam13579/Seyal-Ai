@@ -11,13 +11,13 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+import pytest_asyncio
+
 # Ensure src/ is on sys.path for direct pytest discovery
 src_dir = str(Path(__file__).resolve().parent.parent / "src")
 if src_dir not in sys.path:
     sys.path.insert(0, src_dir)
-
-import pytest
-import pytest_asyncio
 
 # Set test environment before importing seyal_ai modules
 os.environ["SEYAL_AI_ENV"] = "test"

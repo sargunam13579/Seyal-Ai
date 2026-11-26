@@ -22,7 +22,6 @@ import pytest
 from seyal_ai.security.crypto import (
     KeyManager,
     SecretVault,
-    SecurityPermissionError,
     restrict_directory_permissions,
     restrict_file_permissions,
 )

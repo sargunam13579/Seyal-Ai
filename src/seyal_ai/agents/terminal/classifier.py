@@ -13,6 +13,8 @@ from typing import NamedTuple
 from seyal_ai.platform.security.terminal_security import (
     CommandAnalysisResult,
     CommandSafetyStatus,
+)
+from seyal_ai.platform.security.terminal_security import (
     TerminalSecurityClassifier as PlatformClassifier,
 )
 from seyal_ai.utils.logging import get_logger

@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 if TYPE_CHECKING:
-    from seyal_ai.agents.computer_use.protocol import ActionType, ComputerAction
+    from seyal_ai.agents.computer_use.protocol import ComputerAction
 
 from seyal_ai.utils.logging import get_logger
 

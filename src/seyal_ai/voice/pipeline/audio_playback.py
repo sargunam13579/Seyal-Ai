@@ -80,9 +80,7 @@ async def play_mp3_bytes(
         try:
             # 1. Try ffmpeg conversion if available on system PATH
             if shutil.which("ffmpeg") is not None:
-                kwargs = {}
-                if platform.system() == "Windows":
-                    kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+                creationflags = 0x08000000 if platform.system() == "Windows" else 0
                 result = subprocess.run(
                     [
                         "ffmpeg",
@@ -99,7 +97,7 @@ async def play_mp3_bytes(
                     ],
                     capture_output=True,
                     timeout=8,
-                    **kwargs,
+                    creationflags=creationflags,
                 )
                 if result.returncode == 0 and Path(wav_path).exists():
                     import wave

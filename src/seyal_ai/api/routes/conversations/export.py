@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+
 from fastapi import HTTPException, Query, Response
 
 from seyal_ai.database.engine import get_session
@@ -93,7 +94,7 @@ async def export_conversation(
             # Default: Markdown
             md_lines = [
                 f"# {clean_title}",
-                f"> *Exported from Seyal AI*",
+                "> *Exported from Seyal AI*",
                 f"> *Session ID*: `{conv.id}` | *Created*: {conv.created_at}",
                 "",
                 "---",

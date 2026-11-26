@@ -20,10 +20,8 @@ import pytest
 from seyal_ai.platform.voice import (
     KokoroTTSProvider,
     STTEngine,
-    STTError,
     TTSEngine,
     TTSError,
-    VoiceActivityDetector,
     VoicePipeline,
     WhisperSTTProvider,
 )

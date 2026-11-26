@@ -12,14 +12,6 @@ import asyncio
 import time
 
 from seyal_ai.agents.computer_use.actions import ComputerActionExecutor
-from seyal_ai.agents.computer_use.input import Win32InputSimulator
-from seyal_ai.agents.computer_use.masking import SensitiveUIMasker
-from seyal_ai.agents.computer_use.models import (
-    AutomationInterruptException,
-    ComputerUseRequest,
-    ComputerUseResponse,
-)
-from seyal_ai.agents.computer_use.screen import ScreenCoordinateScaler
 from seyal_ai.agents.computer_use.conversation import ConversationalQueriesMixin
 from seyal_ai.agents.computer_use.decomposition import (
     decompose_user_intents,
@@ -28,6 +20,13 @@ from seyal_ai.agents.computer_use.decomposition import (
 )
 from seyal_ai.agents.computer_use.execution import ExecutionEngineMixin
 from seyal_ai.agents.computer_use.grounding import VisualGroundingEngine
+from seyal_ai.agents.computer_use.input import Win32InputSimulator
+from seyal_ai.agents.computer_use.masking import SensitiveUIMasker
+from seyal_ai.agents.computer_use.models import (
+    AutomationInterruptException,
+    ComputerUseRequest,
+    ComputerUseResponse,
+)
 from seyal_ai.agents.computer_use.prompts import (
     CHATBOT_SYSTEM_PROMPT,
     COMPUTER_USE_SYSTEM_PROMPT,
@@ -41,6 +40,7 @@ from seyal_ai.agents.computer_use.protocol import (
     StepRecord,
 )
 from seyal_ai.agents.computer_use.safety import SafetyGuardsMixin
+from seyal_ai.agents.computer_use.screen import ScreenCoordinateScaler
 from seyal_ai.agents.computer_use.shortcuts import (
     detect_fast_shortcut,
     is_explicit_mouse_request,

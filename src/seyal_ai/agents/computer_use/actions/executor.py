@@ -16,7 +16,6 @@ from .geometry import (
     clamp_coordinates,
     enable_windows_dpi_awareness,
     get_screen_bounds,
-    get_screen_geometry,
 )
 from .keyboard import (
     execute_clipboard_paste,

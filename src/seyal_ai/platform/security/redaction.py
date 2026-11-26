@@ -94,9 +94,7 @@ def is_sensitive_key(normalized_key: str) -> bool:
         return False
     if normalized_key in SENSITIVE_EXACT_KEYS:
         return True
-    if any(normalized_key.endswith(suffix) for suffix in SENSITIVE_KEY_SUFFIXES):
-        return True
-    return False
+    return any(normalized_key.endswith(suffix) for suffix in SENSITIVE_KEY_SUFFIXES)
 
 
 def _sanitize_regex_only(text: str) -> str:
@@ -306,7 +304,7 @@ def _sanitize_inner(
 
     # 9. Whitelisted Pydantic Models & Dataclasses
     # Check if object is a Pydantic model safely
-    if hasattr(obj, "model_dump") and callable(getattr(obj, "model_dump")):
+    if hasattr(obj, "model_dump") and callable(obj.model_dump):
         try:
             dumped = obj.model_dump(mode="json")
             return _sanitize_inner(dumped, new_active_path, current_depth + 1, max_depth)

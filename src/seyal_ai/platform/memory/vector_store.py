@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -83,7 +83,7 @@ def compute_local_embedding(text: str, dim: int = LOCAL_VECTOR_DIM) -> list[floa
 def infer_embedding_model(embedding: list[float] | None, model_name: str | None = None) -> str | None:
     """
     Resolve embedding model identity.
-    
+
     Rules:
     1. If explicit model_name is provided:
        - If it is empty, whitespace, "unknown" (case-insensitive), or begins with
@@ -119,7 +119,7 @@ def are_embeddings_compatible(
 ) -> bool:
     """
     Determine whether two embeddings belong to the exact same semantic vector space.
-    
+
     Strict Compatibility Rules:
     1. Neither vector may be empty or None.
     2. Dimensions must match exactly (len(vec_a) == len(vec_b)).
@@ -143,10 +143,7 @@ def are_embeddings_compatible(
         return False
 
     # Explicit model identities must be identical
-    if eff_model_a != eff_model_b:
-        return False
-
-    return True
+    return eff_model_a == eff_model_b
 
 
 async def compute_embedding_with_model(text: str) -> tuple[list[float], str]:
@@ -197,7 +194,7 @@ def cosine_similarity(
 ) -> float:
     """
     Compute cosine similarity between two float vectors.
-    
+
     Returns 0.0 if:
     - Either vector is empty or None.
     - Dimensions do not match (never truncates or pads vectors).

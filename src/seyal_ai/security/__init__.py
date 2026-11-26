@@ -8,40 +8,37 @@ to guarantee 100% object, class, and memory identity.
 from __future__ import annotations
 
 import sys
+
 from seyal_ai.platform import security as _canonical_sec
 from seyal_ai.platform.security import (
     audit as _canonical_audit,
+)
+from seyal_ai.platform.security import (
     auth as _canonical_auth,
+)
+from seyal_ai.platform.security import (
     crypto as _canonical_crypto,
+)
+from seyal_ai.platform.security import (
     guardrails as _canonical_guardrails,
+)
+from seyal_ai.platform.security import (
     pairing as _canonical_pairing,
+)
+from seyal_ai.platform.security import (
     permissions as _canonical_permissions,
+)
+from seyal_ai.platform.security import (
     red_team as _canonical_red_team,
+)
+from seyal_ai.platform.security import (
     redaction as _canonical_redaction,
+)
+from seyal_ai.platform.security import (
     supabase_auth as _canonical_supabase_auth,
+)
+from seyal_ai.platform.security import (
     terminal_security as _canonical_terminal_security,
-)
-from seyal_ai.security.approval_token import (
-    ApprovalTokenManager,
-    ApprovalTokenPayload,
-    TokenExpiredError,
-    TokenNotYetValidError,
-    TokenSecurityError,
-    TokenTamperedError,
-    compute_target_hash,
-    jcs_canonicalize,
-)
-from seyal_ai.security.nonce_store import (
-    NonceAlreadyConsumedError,
-    NonceExpiredError,
-    NonceNotFoundError,
-    NonceStoreError,
-    SqliteNonceStore,
-)
-from seyal_ai.security.policy_engine import (
-    PolicyDecision,
-    PolicyEngine,
-    RiskTier,
 )
 from seyal_ai.platform.security.audit import AuditLogger
 from seyal_ai.platform.security.auth import AuthManager, RateLimitWindow
@@ -90,6 +87,28 @@ from seyal_ai.platform.security.terminal_security import (
     CommandAnalysisResult,
     CommandSafetyStatus,
     TerminalSecurityClassifier,
+)
+from seyal_ai.security.approval_token import (
+    ApprovalTokenManager,
+    ApprovalTokenPayload,
+    TokenExpiredError,
+    TokenNotYetValidError,
+    TokenSecurityError,
+    TokenTamperedError,
+    compute_target_hash,
+    jcs_canonicalize,
+)
+from seyal_ai.security.nonce_store import (
+    NonceAlreadyConsumedError,
+    NonceExpiredError,
+    NonceNotFoundError,
+    NonceStoreError,
+    SqliteNonceStore,
+)
+from seyal_ai.security.policy_engine import (
+    PolicyDecision,
+    PolicyEngine,
+    RiskTier,
 )
 
 # 1. Alias all legacy submodule paths directly to canonical platform module instances

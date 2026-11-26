@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.memory.manager as _canonical_manager
 
 sys.modules.setdefault("seyal_ai.memory.manager", _canonical_manager)

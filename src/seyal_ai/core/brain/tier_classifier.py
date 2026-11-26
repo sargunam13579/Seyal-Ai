@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from seyal_ai.llm.providers.base import ModelTier
 
-
 COMPLEX_KEYWORDS = [
     "plan",
     "analyze",

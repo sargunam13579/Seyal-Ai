@@ -3,8 +3,8 @@ Unit and Security Tests for RFC 8785 JCS and Ed25519 Approval Tokens.
 """
 
 import time
+
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from seyal_ai.security.approval_token import (
     ApprovalTokenManager,

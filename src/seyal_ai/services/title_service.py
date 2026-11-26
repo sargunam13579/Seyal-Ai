@@ -36,10 +36,7 @@ def clean_title_candidate(title: str, max_words: int = 6, max_chars: int = 42) -
         # Cut cleanly at last word boundary before max_chars
         truncated = cleaned[:max_chars].strip()
         last_space = truncated.rfind(' ')
-        if last_space > 15:
-            cleaned = truncated[:last_space].strip()
-        else:
-            cleaned = truncated
+        cleaned = truncated[:last_space].strip() if last_space > 15 else truncated
 
     return cleaned or "New Conversation"
 
@@ -303,10 +300,7 @@ def should_periodically_update_title(message_count: int, is_manually_renamed: bo
         return False
 
     # Strategic milestones only (turn 3 and turn 6) to save LLM rate limits
-    if message_count in (6, 12):
-        return True
-
-    return False
+    return message_count in (6, 12)
 
 
 async def run_periodic_title_update_if_needed(

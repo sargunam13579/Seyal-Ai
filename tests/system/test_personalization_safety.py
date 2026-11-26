@@ -4,6 +4,7 @@ Integration Tests for Priority 1: Personalization System Prompt Injection & Safe
 
 import json
 from pathlib import Path
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -74,7 +75,7 @@ async def test_brain_refreshes_system_prompt_with_personalization():
     """Test that SeyalAiBrain dynamically injects user personalization into context system prompt."""
     settings = get_settings()
     brain = SeyalAiBrain(settings)
-    
+
     # Configure custom personal prompt
     personal_mgr = get_personalization_manager()
     personal_mgr.update_config(

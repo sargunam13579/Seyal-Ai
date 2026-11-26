@@ -28,7 +28,7 @@ async def resolve_universal_shortcut(
 ) -> ComputerAction | None:
     """
     Universal Multilingual Shortcut Resolver (Tier 1 + Tier 2).
-    
+
     1. Runs Tier 1 Fast Regex cache (0ms).
     2. If not matched, runs Tier 2 Universal Semantic Classifier via Gemini Flash (150ms)
        which handles ANY natural language (Pure Tamil, Hindi, Telugu, French, Spanish,

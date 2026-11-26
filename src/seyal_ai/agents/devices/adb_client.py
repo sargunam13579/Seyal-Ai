@@ -9,12 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import re
-import shlex
 import shutil
-import subprocess
-from typing import Any
 
-from seyal_ai.agents.devices.models import ShellInjectionBlockedException
 from seyal_ai.utils.logging import get_logger
 
 log = get_logger("agents.devices.adb")
@@ -90,7 +86,7 @@ class ADBClient:
             )
             stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
             return proc.returncode or 0, stdout, stderr
-        except asyncio.TimeoutError:
+        except TimeoutError:
             log.warning("ADB command timed out: %s", " ".join(cmd))
             return -1, b"", b"ADB command timed out"
         except Exception as e:

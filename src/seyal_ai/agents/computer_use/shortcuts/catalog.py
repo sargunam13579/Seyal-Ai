@@ -188,10 +188,6 @@ CANONICAL_SHORTCUTS: dict[str, tuple[ActionType, str]] = {
     "ctrl+b": (ActionType.HOTKEY, "Format Text Bold or Toggle Sidebar"),
     "ctrl+i": (ActionType.HOTKEY, "Format Text Italic"),
     "ctrl+u": (ActionType.HOTKEY, "Format Text Underline or View Page Source"),
-    "ctrl+e": (ActionType.HOTKEY, "Center Align Selected Text"),
-    "ctrl+l": (ActionType.HOTKEY, "Left Align Selected Text"),
-    "ctrl+r": (ActionType.HOTKEY, "Right Align Selected Text"),
-    "ctrl+j": (ActionType.HOTKEY, "Justify Selected Text"),
     "ctrl+enter": (ActionType.HOTKEY, "Insert Page Break"),
     "f7": (ActionType.KEY_PRESS, "Run Spelling and Grammar Check"),
     "ctrl+backspace": (ActionType.HOTKEY, "Delete Previous Word"),
@@ -207,7 +203,6 @@ CANONICAL_SHORTCUTS: dict[str, tuple[ActionType, str]] = {
     # Excel & Spreadsheets
     "alt+=": (ActionType.HOTKEY, "Insert AutoSum Formula in Spreadsheet"),
     "shift+space": (ActionType.HOTKEY, "Select Entire Row in Spreadsheet"),
-    "ctrl+space": (ActionType.HOTKEY, "Select Entire Column in Spreadsheet"),
     "ctrl+shift+%": (ActionType.HOTKEY, "Format Cells as Percentage"),
     "ctrl+;": (ActionType.HOTKEY, "Insert Current Date in Spreadsheet"),
     "ctrl+shift+:": (ActionType.HOTKEY, "Insert Current Time in Spreadsheet"),

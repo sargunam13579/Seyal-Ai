@@ -1,9 +1,28 @@
+"""Backward-compatibility forwarder for `seyal_ai.agents.laptop`."""
+
+from __future__ import annotations
+
 import sys
+
 from seyal_ai.agents.computer_use import laptop as _target
+from seyal_ai.agents.computer_use.laptop import (
+    AgentHeartbeat,
+    DeviceRegistration,
+    DeviceStatus,
+    LaptopAgent,
+    LaptopAgentClient,
+    ToolExecutionRequest,
+    ToolExecutionResponse,
+)
 
-# Re-export all attributes
-for attr in dir(_target):
-    if not attr.startswith("__"):
-        globals()[attr] = getattr(_target, attr)
+sys.modules.setdefault("seyal_ai.agents.laptop", _target)
 
-sys.modules[__name__] = _target
+__all__ = [
+    "AgentHeartbeat",
+    "DeviceRegistration",
+    "DeviceStatus",
+    "LaptopAgent",
+    "LaptopAgentClient",
+    "ToolExecutionRequest",
+    "ToolExecutionResponse",
+]

@@ -9,8 +9,17 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+
 import numpy as np
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    File,
+    HTTPException,
+    Request,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import Response
 from starlette.websockets import WebSocketState
 
@@ -429,29 +438,37 @@ async def voice_websocket_stream(websocket: WebSocket) -> None:
                     import time
                     now = time.time()
                     total_samples = sum(len(c) for c in speech_chunks)
-                    if total_samples >= 6000 and (now - last_interim_time >= 0.45):
-                        if interim_task is None or interim_task.done():
-                            last_interim_time = now
-                            current_audio = np.concatenate(speech_chunks)
-                            curr_lang = language
-                            seq = current_turn_seq
+                    if (
+                        total_samples >= 6000
+                        and (now - last_interim_time >= 0.45)
+                        and (interim_task is None or interim_task.done())
+                    ):
+                        last_interim_time = now
+                        current_audio = np.concatenate(speech_chunks)
+                        curr_lang = language
+                        seq = current_turn_seq
 
-                            async def _stream_interim(audio_data: np.ndarray, lang: str, turn_seq: int):
-                                try:
-                                    fast_stt = _get_cached_stt_engine("google_web", lang)
-                                    res = await fast_stt.transcribe_with_language(
-                                        audio_data, 16000, lang, fast_interim=True
-                                    )
-                                    if res.text and res.text.strip() and turn_seq == current_turn_seq:
-                                        await _safe_send_json(websocket, {
-                                            "event": "interim_transcript",
-                                            "text": res.text.strip(),
-                                            "language": res.language,
-                                        })
-                                except Exception as interim_err:
-                                    log.debug("Realtime interim STT notice: %s", interim_err)
+                        async def _stream_interim(
+                            audio_data: np.ndarray,
+                            lang: str,
+                            turn_seq: int,
+                            expected_seq: int = seq,
+                        ):
+                            try:
+                                fast_stt = _get_cached_stt_engine("google_web", lang)
+                                res = await fast_stt.transcribe_with_language(
+                                    audio_data, 16000, lang, fast_interim=True
+                                )
+                                if res.text and res.text.strip() and turn_seq == expected_seq:
+                                    await _safe_send_json(websocket, {
+                                        "event": "interim_transcript",
+                                        "text": res.text.strip(),
+                                        "language": res.language,
+                                    })
+                            except Exception as interim_err:
+                                log.debug("Realtime interim STT notice: %s", interim_err)
 
-                            interim_task = asyncio.create_task(_stream_interim(current_audio, curr_lang, seq))
+                        interim_task = asyncio.create_task(_stream_interim(current_audio, curr_lang, seq))
 
                 elif vad_state == VADState.SILENCE and speech_chunks:
                     # Speech segment completed: run final STT without prematurely killing active interim task

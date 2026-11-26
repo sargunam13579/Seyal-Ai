@@ -8,7 +8,8 @@ Provides endpoints for:
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -24,24 +25,24 @@ class KnowledgeItemRequest(BaseModel):
 
 class AddReminderRequest(BaseModel):
     title: str = Field(..., min_length=1)
-    target_time: Optional[str] = None
-    notes: Optional[str] = ""
+    target_time: str | None = None
+    notes: str | None = ""
 
 
 class StandingRuleRequest(BaseModel):
     id: str = Field(..., min_length=1)
     title: str = Field(..., min_length=1)
-    description: Optional[str] = ""
-    trigger_type: Optional[str] = "custom"
+    description: str | None = ""
+    trigger_type: str | None = "custom"
     active: bool = True
 
 
 class ToggleRuleRequest(BaseModel):
-    active: Optional[bool] = None
+    active: bool | None = None
 
 
 @router.get("")
-async def get_full_hub() -> Dict[str, Any]:
+async def get_full_hub() -> dict[str, Any]:
     """Fetch the complete User Knowledge Hub state."""
     return user_knowledge_service.get_full_hub()
 
@@ -50,17 +51,17 @@ async def get_full_hub() -> Dict[str, Any]:
 # 1. User Knowledge Vault
 # -------------------------------------------------------------
 @router.get("/knowledge")
-async def get_knowledge() -> Dict[str, str]:
+async def get_knowledge() -> dict[str, str]:
     return user_knowledge_service.get_user_knowledge()
 
 
 @router.post("/knowledge")
-async def set_knowledge(req: KnowledgeItemRequest) -> Dict[str, str]:
+async def set_knowledge(req: KnowledgeItemRequest) -> dict[str, str]:
     return user_knowledge_service.set_user_knowledge_item(req.key, req.value)
 
 
 @router.delete("/knowledge/{key}")
-async def delete_knowledge(key: str) -> Dict[str, str]:
+async def delete_knowledge(key: str) -> dict[str, str]:
     return user_knowledge_service.delete_user_knowledge_item(key)
 
 
@@ -68,12 +69,12 @@ async def delete_knowledge(key: str) -> Dict[str, str]:
 # 2. One-Time Reminders
 # -------------------------------------------------------------
 @router.get("/reminders")
-async def get_reminders() -> list[Dict[str, Any]]:
+async def get_reminders() -> list[dict[str, Any]]:
     return user_knowledge_service.get_reminders()
 
 
 @router.post("/reminders")
-async def add_reminder(req: AddReminderRequest) -> Dict[str, Any]:
+async def add_reminder(req: AddReminderRequest) -> dict[str, Any]:
     return user_knowledge_service.add_reminder(
         title=req.title,
         target_time=req.target_time,
@@ -82,7 +83,7 @@ async def add_reminder(req: AddReminderRequest) -> Dict[str, Any]:
 
 
 @router.delete("/reminders/{reminder_id}")
-async def complete_and_remove_reminder(reminder_id: str) -> Dict[str, Any]:
+async def complete_and_remove_reminder(reminder_id: str) -> dict[str, Any]:
     removed = user_knowledge_service.complete_and_remove_reminder(reminder_id)
     if not removed:
         raise HTTPException(status_code=404, detail="Reminder not found")
@@ -93,12 +94,12 @@ async def complete_and_remove_reminder(reminder_id: str) -> Dict[str, Any]:
 # 3. Standing Rules & Watchers
 # -------------------------------------------------------------
 @router.get("/standing-rules")
-async def get_standing_rules() -> Dict[str, Dict[str, Any]]:
+async def get_standing_rules() -> dict[str, dict[str, Any]]:
     return user_knowledge_service.get_standing_rules()
 
 
 @router.post("/standing-rules")
-async def add_or_update_standing_rule(req: StandingRuleRequest) -> Dict[str, Any]:
+async def add_or_update_standing_rule(req: StandingRuleRequest) -> dict[str, Any]:
     return user_knowledge_service.add_or_update_standing_rule(
         rule_id=req.id,
         title=req.title,
@@ -109,7 +110,7 @@ async def add_or_update_standing_rule(req: StandingRuleRequest) -> Dict[str, Any
 
 
 @router.put("/standing-rules/{rule_id}/toggle")
-async def toggle_standing_rule(rule_id: str, req: Optional[ToggleRuleRequest] = None) -> Dict[str, Any]:
+async def toggle_standing_rule(rule_id: str, req: ToggleRuleRequest | None = None) -> dict[str, Any]:
     active = req.active if req else None
     updated = user_knowledge_service.toggle_standing_rule(rule_id, active)
     if not updated:
@@ -118,7 +119,7 @@ async def toggle_standing_rule(rule_id: str, req: Optional[ToggleRuleRequest] = 
 
 
 @router.delete("/standing-rules/{rule_id}")
-async def delete_standing_rule(rule_id: str) -> Dict[str, Any]:
+async def delete_standing_rule(rule_id: str) -> dict[str, Any]:
     deleted = user_knowledge_service.delete_standing_rule(rule_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Standing rule not found")

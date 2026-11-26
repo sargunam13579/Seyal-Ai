@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -12,7 +12,7 @@ class PersonalRequest(BaseModel):
     user_input: str = Field(..., description="The user's conversational input")
     conversation_id: str = Field(..., description="Persistent conversation session ID")
     timestamp: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         description="When the request was initiated",
     )
     session_type: str = Field("voice", description="Input modality: voice|text|command")
@@ -43,7 +43,7 @@ class PersonalResponse(BaseModel):
         True, description="Whether the conversation should continue"
     )
     timestamp: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         description="When the response was generated",
     )
 
@@ -92,11 +92,11 @@ class MemoryRecord(BaseModel):
         1.0, ge=0.0, le=1.0, description="Confidence score (how certain we are about this fact)"
     )
     created_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         description="When the memory was first stored",
     )
     last_accessed: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc),
+        default_factory=lambda: datetime.now(UTC),
         description="When the memory was last accessed",
     )
     source_device: str = Field("laptop", description="Device where the fact was originally stated")

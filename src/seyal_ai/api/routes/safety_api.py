@@ -7,8 +7,6 @@ blacklisted directories, safe workspaces, and protected applications.
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter
 
 from seyal_ai.security.guardrails import (

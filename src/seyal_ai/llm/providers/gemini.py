@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.llm.providers.gemini as _canonical_gemini
 
 sys.modules.setdefault("seyal_ai.llm.providers.gemini", _canonical_gemini)

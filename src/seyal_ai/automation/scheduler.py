@@ -91,7 +91,7 @@ class AutomationScheduler:
             return defaults
 
         try:
-            with open(self._path, "r", encoding="utf-8") as f:
+            with open(self._path, encoding="utf-8") as f:
                 data = json.load(f)
             self._routines = [AutomationRoutine(**item) for item in data]
             return self._routines or self._default_routines()

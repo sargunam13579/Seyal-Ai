@@ -21,8 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from seyal_ai.platform.database.engine import close_engine, get_session, init_engine
 from seyal_ai.platform.database.fencing import (
@@ -32,9 +31,11 @@ from seyal_ai.platform.database.fencing import (
 from seyal_ai.platform.database.models import (
     Conversation,
     Message,
-    Session as DBSession,
     SyncOutbox,
     User,
+)
+from seyal_ai.platform.database.models import (
+    Session as DBSession,
 )
 from seyal_ai.platform.database.sync import DatabaseSyncManager
 

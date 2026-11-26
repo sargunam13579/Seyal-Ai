@@ -36,16 +36,16 @@ Seyal AI isolates hardware and sensitive system capabilities into distinct permi
 
 | Scope | Description | Associated Tools | Default |
 |---|---|---|---|
-| `microphone` | Audio recording & continuous STT | `voice_record`, `speech_to_text` | Granted |
-| `camera` | Webcam capture & visual OCR | `capture_camera`, `take_photo` | Granted |
-| `screen_capture`| Desktop screen capture & vision | `screen_capture`, `screen_ocr` | Granted |
-| `file_access` | Reading, writing, and deleting files | `find_files`, `read_file`, `write_file` | Granted |
-| `notifications`| Desktop alert banners | `send_notification` | Granted |
-| `accessibility`| Synthetic keyboard/mouse inputs | `click_element`, `type_text`, `press_hotkey` | Granted |
-| `device_control`| Android ADB & cross-device tools | `android_adb`, `transfer_file` | Granted |
+| `microphone` | Audio recording & continuous STT | `voice_record`, `speech_to_text` | Blocked (explicit grant / `ask` mode) |
+| `camera` | Webcam capture & visual OCR | `capture_camera`, `take_photo` | Blocked (explicit grant / `ask` mode) |
+| `screen_capture`| Desktop screen capture & vision | `screen_capture`, `screen_ocr` | Blocked (explicit grant / `ask` mode) |
+| `file_access` | Reading, writing, and deleting files | `find_files`, `read_file`, `write_file` | Blocked (explicit grant / `ask` mode) |
+| `notifications`| Desktop alert banners | `send_notification` | Blocked (explicit grant / `ask` mode) |
+| `accessibility`| Synthetic keyboard/mouse inputs | `click_element`, `type_text`, `press_hotkey` | Blocked (explicit grant / `ask` mode) |
+| `device_control`| Android ADB & cross-device tools | `android_adb`, `transfer_file` | Blocked (explicit grant / `ask` mode) |
 
-### Revocation Guarantee
-When a scope is revoked, the tool executor instantly rejects any tool invocation requiring that capability with `PermissionAction.DENY` before any execution occurs.
+### Revocation & 3-Way Mode Enforcement
+All capability scopes initialize in a fail-closed `"block"` state until explicitly granted (`"allow"`), set to prompt (`"ask"`), or configured via a preset profile (`zero_trust`, `balanced`, or `developer` via `POST /api/permissions/profile`). When a scope is blocked, the tool executor rejects any tool invocation requiring that capability with `PermissionAction.DENY`; when set to `"ask"`, `PermissionEngine` returns `PermissionAction.CONFIRM`.
 
 ---
 

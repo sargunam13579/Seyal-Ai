@@ -11,7 +11,6 @@ import ctypes
 import platform
 import time
 from ctypes import wintypes
-from typing import Any
 
 from seyal_ai.agents.computer_use.models import AutomationInterruptException
 from seyal_ai.agents.computer_use.screen import (

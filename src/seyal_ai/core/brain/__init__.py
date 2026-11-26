@@ -12,9 +12,9 @@ The central intelligence hub that wires together:
 
 from __future__ import annotations
 
+from .coordinator import SeyalAiBrain
 from .name_change import _NAME_CHANGE_PATTERNS, detect_name_change_intent
 from .tier_classifier import COMPLEX_KEYWORDS, classify_model_tier
-from .coordinator import SeyalAiBrain
 
 # Alias for convenience
 Brain = SeyalAiBrain

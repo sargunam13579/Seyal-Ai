@@ -9,6 +9,8 @@ requested by the user.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 
 def build_language_guardrail_prompt(
     mother_tongue: str | None = None,
@@ -161,8 +163,6 @@ def get_user_language_profile() -> tuple[str | None, list[str]]:
 
     return None, []
 
-
-from dataclasses import dataclass
 
 @dataclass
 class LanguageResolution:
@@ -356,7 +356,7 @@ def resolve_language_signals(
                 system_instruction="Default to user's preferred Tamil/Tanglish context.",
             )
         if "hindi" in lang or "hinglish" in lang:
-            has_hinglish_pref = any("hinglish" in l for l in all_langs)
+            has_hinglish_pref = any("hinglish" in item for item in all_langs)
             return LanguageResolution(
                 language_code="hi",
                 script="latin" if has_hinglish_pref else "devanagari",

@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.llm.router as _canonical_router
 
 # Ensure module identity and proxying

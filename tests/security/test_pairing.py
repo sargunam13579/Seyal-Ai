@@ -25,7 +25,6 @@ import pytest
 from seyal_ai.security.pairing import (
     MAX_PIN_ATTEMPTS,
     DevicePairingManager,
-    PairingSession,
 )
 
 

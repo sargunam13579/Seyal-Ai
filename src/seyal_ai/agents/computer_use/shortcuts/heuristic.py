@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from seyal_ai.agents.computer_use.protocol import ActionType, ComputerAction
+from seyal_ai.agents.computer_use.protocol import ComputerAction
 from seyal_ai.utils.logging import get_logger
 
 from .catalog import (
@@ -241,14 +241,13 @@ def detect_fast_shortcut(goal: str) -> ComputerAction | None:
         return None
 
     for pattern, shortcut_key in FAST_CACHE:
-        if pattern.search(cleaned):
-            if shortcut_key in CANONICAL_SHORTCUTS:
-                act_type, desc = CANONICAL_SHORTCUTS[shortcut_key]
-                log.info("Tier 1 Fast-Path matched '%s' -> %s (%s)", shortcut_key, act_type, desc)
-                return ComputerAction(
-                    action_type=act_type,
-                    key=shortcut_key,
-                    reasoning=f"Shortcut-First Acceleration: {desc}",
-                )
+        if pattern.search(cleaned) and shortcut_key in CANONICAL_SHORTCUTS:
+            act_type, desc = CANONICAL_SHORTCUTS[shortcut_key]
+            log.info("Tier 1 Fast-Path matched '%s' -> %s (%s)", shortcut_key, act_type, desc)
+            return ComputerAction(
+                action_type=act_type,
+                key=shortcut_key,
+                reasoning=f"Shortcut-First Acceleration: {desc}",
+            )
 
     return None

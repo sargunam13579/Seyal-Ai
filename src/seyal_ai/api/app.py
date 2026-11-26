@@ -29,13 +29,16 @@ from seyal_ai.api.routes import (
     health,
     identity,
     laptop,
+    life_os,
     mcp_api,
     memory,
     notifications,
     pairing_api,
     permissions_api,
+    personal,
     personalization,
     profile,
+    research,
     safety_api,
     system_maintenance,
     tasks,
@@ -191,6 +194,9 @@ def create_app(settings: SeyalAiSettings | None = None) -> FastAPI:
     app.include_router(notifications.router, prefix=prefix)
     app.include_router(personalization.router, prefix=prefix)
     app.include_router(safety_api.router, prefix=prefix)
+    app.include_router(life_os.router, prefix=prefix)
+    app.include_router(personal.router)
+    app.include_router(research.router)
 
     # Root redirect to docs
     @app.get("/", include_in_schema=False)

@@ -8,7 +8,6 @@ preventing plaintext logging of credentials during GUI automation.
 from __future__ import annotations
 
 import re
-from typing import Any
 
 from seyal_ai.utils.logging import get_logger
 
@@ -57,9 +56,7 @@ class SensitiveUIMasker:
 
         if any(sec in ctrl for sec in _SENSITIVE_CONTROL_TYPES):
             return True
-        if any(sec in cls_name for sec in _SENSITIVE_CONTROL_TYPES):
-            return True
-        return False
+        return any(sec in cls_name for sec in _SENSITIVE_CONTROL_TYPES)
 
     def mask_text(self, text: str | None) -> str:
         """
@@ -82,6 +79,4 @@ class SensitiveUIMasker:
             return True
         if self.is_sensitive_active_window(active_window_title):
             return True
-        if self.is_sensitive_control(control_type):
-            return True
-        return False
+        return bool(self.is_sensitive_control(control_type))

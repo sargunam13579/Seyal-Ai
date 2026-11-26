@@ -13,6 +13,7 @@ import json
 import math
 import time
 from typing import Any
+
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
@@ -198,27 +199,27 @@ class ApprovalTokenManager:
             pad_payload = enc_payload + "=" * (-len(enc_payload) % 4)
             payload_bytes = base64.urlsafe_b64decode(pad_payload)
         except Exception as e:
-            raise TokenTamperedError(f"Corrupt base64url payload: {e}")
+            raise TokenTamperedError(f"Corrupt base64url payload: {e}") from e
 
         # Decode signature
         try:
             pad_sig = enc_sig + "=" * (-len(enc_sig) % 4)
             sig_bytes = base64.urlsafe_b64decode(pad_sig)
         except Exception as e:
-            raise TokenTamperedError(f"Corrupt base64url signature: {e}")
+            raise TokenTamperedError(f"Corrupt base64url signature: {e}") from e
 
         # Verify Ed25519 signature
         try:
             public_key.verify(sig_bytes, payload_bytes)
-        except InvalidSignature:
-            raise TokenTamperedError("Ed25519 signature verification failed: token has been forged or modified.")
+        except InvalidSignature as e:
+            raise TokenTamperedError("Ed25519 signature verification failed: token has been forged or modified.") from e
 
         # Parse JSON
         try:
             raw_dict = json.loads(payload_bytes.decode("utf-8"))
             payload = ApprovalTokenPayload.model_validate(raw_dict)
         except Exception as e:
-            raise TokenTamperedError(f"Token payload violates schema: {e}")
+            raise TokenTamperedError(f"Token payload violates schema: {e}") from e
 
         # Verify timestamps
         now = time.time()

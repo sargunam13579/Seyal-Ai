@@ -9,7 +9,8 @@ pixel center points for precision mouse click targeting.
 from __future__ import annotations
 
 import io
-from typing import Sequence
+from collections.abc import Sequence
+
 from PIL import Image
 
 from seyal_ai.agents.vision.models import BoundingBox, DetectedElement

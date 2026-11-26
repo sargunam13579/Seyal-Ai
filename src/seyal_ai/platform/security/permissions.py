@@ -209,23 +209,38 @@ class PermissionScopeManager:
         scope_str = scope.value if isinstance(scope, PermissionScope) else scope
         return self._scopes.get(scope_str)
 
-    def is_tool_allowed(self, tool_name: str) -> bool:
-        """Check if a tool's required capability scope is granted."""
+    def _resolve_tool_scope(self, tool_name: str) -> PermissionScope | None:
+        """Resolve the capability scope governing *tool_name*, if any."""
         scope = _TOOL_SCOPE_MAP.get(tool_name)
         if scope is not None:
-            return self.is_scope_granted(scope)
+            return scope
 
-        # For unmapped or dynamic MCP tools: check for capability-requiring action verbs
         t_lower = tool_name.lower()
         if any(v in t_lower for v in ("cmd", "exec", "terminal", "shell", "powershell", "bash", "run")):
-            return self.is_scope_granted(PermissionScope.DEVICE_CONTROL)
+            return PermissionScope.DEVICE_CONTROL
         if any(v in t_lower for v in ("write", "delete", "remove", "drop", "overwrite", "modify", "rm")):
-            return self.is_scope_granted(PermissionScope.FILE_OPERATIONS)
+            return PermissionScope.FILE_OPERATIONS
         if any(v in t_lower for v in ("click", "type", "mouse", "keyboard", "hotkey", "press")):
-            return self.is_scope_granted(PermissionScope.ACCESSIBILITY)
+            return PermissionScope.ACCESSIBILITY
+        return None
 
+    def is_tool_allowed(self, tool_name: str) -> bool:
+        """Check if a tool's required capability scope is granted."""
+        scope = self._resolve_tool_scope(tool_name)
+        if scope is not None:
+            return self.is_scope_granted(scope)
         # Benign read-only or unprivileged queries are allowed
         return True
+
+    def get_tool_mode(self, tool_name: str) -> str:
+        """Return the effective permission mode ('allow', 'ask', or 'block') for *tool_name*."""
+        scope = self._resolve_tool_scope(tool_name)
+        if scope is None:
+            return "allow"
+        status = self._scopes.get(scope.value)
+        if status is None or not status.granted:
+            return "block"
+        return status.mode
 
     def set_mode(self, scope: PermissionScope | str, mode: str) -> None:
         """Set 3-way mode for a scope: 'allow', 'ask', 'block'."""
@@ -280,9 +295,35 @@ class PermissionScopeManager:
         return dict(self._scopes)
 
     def reset_defaults(self) -> None:
-        """Reset all capability scopes to default granted state."""
+        """Reset all capability scopes to default blocked state (fail-closed)."""
         self._initialize_scopes()
         self._save()
+
+    def apply_profile_defaults(self, profile: str) -> dict[str, str]:
+        """Apply preset scope modes for 'zero_trust', 'balanced', or 'developer'."""
+        normalized = profile.lower().strip()
+        presets: dict[str, dict[PermissionScope, str]] = {
+            "zero_trust": dict.fromkeys(PermissionScope, "block"),
+            "balanced": {
+                **dict.fromkeys(PermissionScope, "block"),
+                PermissionScope.FILE_ACCESS: "ask",
+                PermissionScope.NOTIFICATIONS: "allow",
+                PermissionScope.APP_CONTROL: "ask",
+            },
+            "developer": {
+                **dict.fromkeys(PermissionScope, "ask"),
+                PermissionScope.FILE_ACCESS: "allow",
+                PermissionScope.FILE_OPERATIONS: "allow",
+                PermissionScope.APP_CONTROL: "allow",
+                PermissionScope.NOTIFICATIONS: "allow",
+                PermissionScope.DEVICE_CONTROL: "allow",
+                PermissionScope.CAMERA: "block",
+            },
+        }
+        chosen = presets.get(normalized, presets["balanced"])
+        for scope, mode in chosen.items():
+            self.set_mode(scope, mode)
+        return {scope.value: mode for scope, mode in chosen.items()}
 
 
 class PermissionEngine:
@@ -314,10 +355,14 @@ class PermissionEngine:
         """
         Check the permission for a tool action.
         """
-        # 1. Check if the capability scope for this tool is revoked
-        if not self._scope_manager.is_tool_allowed(tool_name):
+        # 1. Check if the capability scope for this tool is blocked or requires prompt
+        tool_mode = self._scope_manager.get_tool_mode(tool_name)
+        if tool_mode == "block":
             log.warning("Tool %s blocked due to revoked capability scope", tool_name)
             return PermissionAction.DENY
+        if tool_mode == "ask":
+            log.info("Tool %s requires confirmation due to 'ask' capability scope mode", tool_name)
+            return PermissionAction.CONFIRM
 
         # 2. Check custom rules first (per-tool overrides)
         if custom_rules and tool_name in custom_rules:

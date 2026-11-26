@@ -3,7 +3,9 @@
 Canonical location: `seyal_ai.platform.security.supabase_auth`.
 """
 from __future__ import annotations
+
 import sys
+
 from seyal_ai.platform.security import supabase_auth as _canonical_module
 from seyal_ai.platform.security.supabase_auth import (
     SupabaseUser,

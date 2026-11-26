@@ -24,7 +24,7 @@ from seyal_ai.agents.computer_use import (
     VirtualScreenBounds,
     Win32InputSimulator,
 )
-from seyal_ai.agents.computer_use.input import INPUT, INPUT_KEYBOARD, INPUT_MOUSE
+from seyal_ai.agents.computer_use.input import INPUT
 
 
 class TestComputerUseContracts:

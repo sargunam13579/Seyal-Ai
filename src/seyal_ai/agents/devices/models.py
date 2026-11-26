@@ -7,7 +7,6 @@ touchscreen action primitives, and shell safety validation.
 
 from __future__ import annotations
 
-from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 

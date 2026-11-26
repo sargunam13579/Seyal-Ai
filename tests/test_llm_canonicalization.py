@@ -8,43 +8,97 @@ Verifies:
 4. Seamless Cross-Path Instantiation and Type Checking.
 """
 
-import pytest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
-# Canonical imports
-from seyal_ai.platform.llm import (
-    ModelRouter as CanonicalRouter,
-    BaseLLMProvider as CanonicalBaseProvider,
-    ModelTier as CanonicalTier,
-    LLMMessage as CanonicalMessage,
-    LLMResponse as CanonicalResponse,
-    ToolCallRequest as CanonicalToolCall,
-    ToolSchema as CanonicalToolSchema,
-    GeminiProvider as CanonicalGemini,
-    OpenAIProvider as CanonicalOpenAI,
-    AnthropicProvider as CanonicalAnthropic,
-    OllamaProvider as CanonicalOllama,
-    get_identity_prompt as canonical_identity_prompt,
-    build_system_prompt as canonical_build_system_prompt,
-    build_language_guardrail_prompt as canonical_guardrail_prompt,
+import pytest
+
+from seyal_ai.llm import (
+    AnthropicProvider as LegacyAnthropic,
+)
+from seyal_ai.llm import (
+    BaseLLMProvider as LegacyBaseProvider,
+)
+from seyal_ai.llm import (
+    GeminiProvider as LegacyGemini,
+)
+from seyal_ai.llm import (
+    LLMMessage as LegacyMessage,
+)
+from seyal_ai.llm import (
+    LLMResponse as LegacyResponse,
 )
 
 # Legacy imports
 from seyal_ai.llm import (
     ModelRouter as LegacyRouter,
-    BaseLLMProvider as LegacyBaseProvider,
+)
+from seyal_ai.llm import (
     ModelTier as LegacyTier,
-    LLMMessage as LegacyMessage,
-    LLMResponse as LegacyResponse,
-    ToolCallRequest as LegacyToolCall,
-    ToolSchema as LegacyToolSchema,
-    GeminiProvider as LegacyGemini,
-    OpenAIProvider as LegacyOpenAI,
-    AnthropicProvider as LegacyAnthropic,
+)
+from seyal_ai.llm import (
     OllamaProvider as LegacyOllama,
-    get_identity_prompt as legacy_identity_prompt,
-    build_system_prompt as legacy_build_system_prompt,
+)
+from seyal_ai.llm import (
+    OpenAIProvider as LegacyOpenAI,
+)
+from seyal_ai.llm import (
+    ToolCallRequest as LegacyToolCall,
+)
+from seyal_ai.llm import (
+    ToolSchema as LegacyToolSchema,
+)
+from seyal_ai.llm import (
     build_language_guardrail_prompt as legacy_guardrail_prompt,
+)
+from seyal_ai.llm import (
+    build_system_prompt as legacy_build_system_prompt,
+)
+from seyal_ai.llm import (
+    get_identity_prompt as legacy_identity_prompt,
+)
+from seyal_ai.platform.llm import (
+    AnthropicProvider as CanonicalAnthropic,
+)
+from seyal_ai.platform.llm import (
+    BaseLLMProvider as CanonicalBaseProvider,
+)
+from seyal_ai.platform.llm import (
+    GeminiProvider as CanonicalGemini,
+)
+from seyal_ai.platform.llm import (
+    LLMMessage as CanonicalMessage,
+)
+from seyal_ai.platform.llm import (
+    LLMResponse as CanonicalResponse,
+)
+
+# Canonical imports
+from seyal_ai.platform.llm import (
+    ModelRouter as CanonicalRouter,
+)
+from seyal_ai.platform.llm import (
+    ModelTier as CanonicalTier,
+)
+from seyal_ai.platform.llm import (
+    OllamaProvider as CanonicalOllama,
+)
+from seyal_ai.platform.llm import (
+    OpenAIProvider as CanonicalOpenAI,
+)
+from seyal_ai.platform.llm import (
+    ToolCallRequest as CanonicalToolCall,
+)
+from seyal_ai.platform.llm import (
+    ToolSchema as CanonicalToolSchema,
+)
+from seyal_ai.platform.llm import (
+    build_language_guardrail_prompt as canonical_guardrail_prompt,
+)
+from seyal_ai.platform.llm import (
+    build_system_prompt as canonical_build_system_prompt,
+)
+from seyal_ai.platform.llm import (
+    get_identity_prompt as canonical_identity_prompt,
 )
 
 

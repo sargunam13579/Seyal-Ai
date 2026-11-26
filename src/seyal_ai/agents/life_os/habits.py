@@ -37,7 +37,7 @@ class HabitTracker:
                 asdict(HabitItem("h3", "Daily Reading (15 mins)", "learning", 5)),
             ]
         try:
-            with open(self._data_file, "r", encoding="utf-8") as f:
+            with open(self._data_file, encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             return []

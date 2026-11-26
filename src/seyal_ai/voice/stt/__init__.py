@@ -10,19 +10,19 @@ Supports automatic language detection and code-switching out of the box.
 
 from __future__ import annotations
 
-from .markers import _TANGLISH_MARKERS, _HINDI_MARKERS, detect_text_language
-from .sanitizer import sanitize_transcribed_text, _audio_to_wav_bytes
 from .engines import (
-    TranscriptionResult,
-    STTError,
     BaseSTTProvider,
     GeminiMultilingualSTTProvider,
     GoogleWebSTTProvider,
-    VoskSTTProvider,
-    WhisperSTTProvider,
     StreamingWhisperSTTProvider,
     STTEngine,
+    STTError,
+    TranscriptionResult,
+    VoskSTTProvider,
+    WhisperSTTProvider,
 )
+from .markers import _HINDI_MARKERS, _TANGLISH_MARKERS, detect_text_language
+from .sanitizer import _audio_to_wav_bytes, sanitize_transcribed_text
 
 __all__ = [
     "STTEngine",

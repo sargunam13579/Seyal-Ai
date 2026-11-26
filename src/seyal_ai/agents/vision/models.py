@@ -8,6 +8,7 @@ dual-language OCR (Tamil + English), and screen coordinate grounding.
 from __future__ import annotations
 
 from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 

@@ -7,8 +7,6 @@ a valid cryptographic pairing token managed by DevicePairingManager.
 
 from __future__ import annotations
 
-from typing import Any
-
 from seyal_ai.agents.devices.models import DeviceUnauthorizedException
 from seyal_ai.platform.security.pairing import DevicePairingManager
 from seyal_ai.utils.logging import get_logger

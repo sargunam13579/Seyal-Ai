@@ -7,8 +7,6 @@ custom prompt instructions, and output preferences.
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Request
 
 from seyal_ai.personalization import (

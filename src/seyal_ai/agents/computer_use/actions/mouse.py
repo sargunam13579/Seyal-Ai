@@ -5,8 +5,10 @@ Low-Level Mouse Primitives for Computer-Use Agent.
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import re
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from seyal_ai.agents.computer_use.protocol import ComputerAction
 from seyal_ai.utils.logging import get_logger
@@ -19,7 +21,6 @@ try:
 except ImportError:
     HAS_PYAUTOGUI = False
 
-import importlib.util
 HAS_PYWINAUTO = importlib.util.find_spec("pywinauto") is not None
 
 

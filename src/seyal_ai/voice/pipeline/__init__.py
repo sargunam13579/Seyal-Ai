@@ -6,8 +6,8 @@ conversation loop with interruption support.
 
 from __future__ import annotations
 
-from .state import PipelineState, InteractionMode, InputMode
 from .orchestrator import VoicePipeline
+from .state import InputMode, InteractionMode, PipelineState
 
 __all__ = [
     "VoicePipeline",

@@ -13,23 +13,41 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 # 1. Canonical imports
 from seyal_ai.platform.security import (
     AuditLogger as AuditLoggerCanonical,
+)
+from seyal_ai.platform.security import (
     AuthManager as AuthManagerCanonical,
+)
+from seyal_ai.platform.security import (
     DevicePairingManager as PairingMgrCanonical,
+)
+from seyal_ai.platform.security import (
     KeyManager as KeyManagerCanonical,
+)
+from seyal_ai.platform.security import (
     PermissionAction as PermActionCanonical,
+)
+from seyal_ai.platform.security import (
     PermissionEngine as PermEngineCanonical,
+)
+from seyal_ai.platform.security import (
     PermissionScope as PermScopeCanonical,
+)
+from seyal_ai.platform.security import (
     RedTeamGuard as RedTeamGuardCanonical,
+)
+from seyal_ai.platform.security import (
     SecretVault as SecretVaultCanonical,
+)
+from seyal_ai.platform.security import (
     SecurityGuardrails as SecurityGuardrailsCanonical,
+)
+from seyal_ai.platform.security import (
     TerminalSecurityClassifier as TermClassifierCanonical,
-    restrict_directory_permissions as restrict_dir_canonical,
-    restrict_file_permissions as restrict_file_canonical,
+)
+from seyal_ai.platform.security import (
     sanitize_payload as sanitize_canonical,
 )
 from seyal_ai.platform.security.pairing import PairedDevice as PairedDeviceCanonical
@@ -37,13 +55,29 @@ from seyal_ai.platform.security.pairing import PairedDevice as PairedDeviceCanon
 # 2. Legacy imports
 from seyal_ai.security import (
     AuditLogger as AuditLoggerLegacy,
+)
+from seyal_ai.security import (
     AuthManager as AuthManagerLegacy,
+)
+from seyal_ai.security import (
     DevicePairingManager as PairingMgrLegacy,
+)
+from seyal_ai.security import (
     KeyManager as KeyManagerLegacy,
+)
+from seyal_ai.security import (
     PermissionAction as PermActionLegacy,
+)
+from seyal_ai.security import (
     PermissionEngine as PermEngineLegacy,
+)
+from seyal_ai.security import (
     PermissionScope as PermScopeLegacy,
+)
+from seyal_ai.security import (
     SecretVault as SecretVaultLegacy,
+)
+from seyal_ai.security import (
     TerminalSecurityClassifier as TermClassifierLegacy,
 )
 from seyal_ai.security.guardrails import SecurityGuardrails as SecurityGuardrailsLegacy

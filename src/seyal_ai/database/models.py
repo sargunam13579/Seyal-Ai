@@ -8,10 +8,44 @@ from the canonical location to guarantee 100% object and metadata identity.
 from __future__ import annotations
 
 import sys
+
 from seyal_ai.platform.database import models as _canonical_models
+from seyal_ai.platform.database.models import (
+    AuditLog,
+    Base,
+    Conversation,
+    Device,
+    DeviceState,
+    FencingTokenRecord,
+    IdempotencyRecord,
+    MemoryEntry,
+    Message,
+    PermissionRule,
+    Preference,
+    Session,
+    SyncOutbox,
+    ToolCall,
+    ToolResult,
+    User,
+)
 
 sys.modules.setdefault("seyal_ai.database.models", _canonical_models)
 
-for attr in dir(_canonical_models):
-    if not attr.startswith("__"):
-        globals()[attr] = getattr(_canonical_models, attr)
+__all__ = [
+    "AuditLog",
+    "Base",
+    "Conversation",
+    "Device",
+    "DeviceState",
+    "FencingTokenRecord",
+    "IdempotencyRecord",
+    "MemoryEntry",
+    "Message",
+    "PermissionRule",
+    "Preference",
+    "Session",
+    "SyncOutbox",
+    "ToolCall",
+    "ToolResult",
+    "User",
+]

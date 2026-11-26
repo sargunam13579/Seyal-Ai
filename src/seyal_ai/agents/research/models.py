@@ -11,7 +11,6 @@ Immutable, typed data structures for the full research pipeline:
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 

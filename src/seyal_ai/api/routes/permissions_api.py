@@ -33,6 +33,10 @@ class SetModeRequest(BaseModel):
     mode: str = Field(..., description="The permission mode: 'allow', 'ask', or 'block'")
 
 
+class ApplyProfileRequest(BaseModel):
+    profile: str = Field(..., description="Preset profile: 'zero_trust', 'balanced', or 'developer'")
+
+
 @router.get("", summary="List all permission scopes")
 async def list_permissions() -> dict[str, Any]:
     """Get the current status of all capability permission scopes."""
@@ -90,7 +94,14 @@ async def revoke_permission(req: RevokeScopeRequest) -> dict[str, Any]:
 
 @router.post("/reset", summary="Reset permissions to defaults")
 async def reset_permissions() -> dict[str, Any]:
-    """Reset all capability scopes to default granted state."""
+    """Reset all capability scopes to default blocked state (fail-closed)."""
     _get_scope_manager().reset_defaults()
-    return {"success": True, "message": "All permission scopes reset to defaults."}
+    return {"success": True, "message": "All permission scopes reset to default blocked state."}
+
+
+@router.post("/profile", summary="Apply preset permission profile")
+async def apply_permission_profile(req: ApplyProfileRequest) -> dict[str, Any]:
+    """Apply 'zero_trust', 'balanced', or 'developer' permission presets."""
+    applied = _get_scope_manager().apply_profile_defaults(req.profile)
+    return {"success": True, "profile": req.profile, "applied": applied}
 

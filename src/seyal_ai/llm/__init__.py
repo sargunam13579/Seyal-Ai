@@ -8,17 +8,18 @@ implementation under `seyal_ai.platform.llm.*`.
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.llm as _canonical_llm
-import seyal_ai.platform.llm.router as _canonical_router
+import seyal_ai.platform.llm.prompts as _canonical_prompts
+import seyal_ai.platform.llm.prompts.language_guardrail as _canonical_guardrail
+import seyal_ai.platform.llm.prompts.system as _canonical_system
 import seyal_ai.platform.llm.providers as _canonical_providers
+import seyal_ai.platform.llm.providers.anthropic as _canonical_anthropic
 import seyal_ai.platform.llm.providers.base as _canonical_base
 import seyal_ai.platform.llm.providers.gemini as _canonical_gemini
-import seyal_ai.platform.llm.providers.openai as _canonical_openai
-import seyal_ai.platform.llm.providers.anthropic as _canonical_anthropic
 import seyal_ai.platform.llm.providers.ollama as _canonical_ollama
-import seyal_ai.platform.llm.prompts as _canonical_prompts
-import seyal_ai.platform.llm.prompts.system as _canonical_system
-import seyal_ai.platform.llm.prompts.language_guardrail as _canonical_guardrail
+import seyal_ai.platform.llm.providers.openai as _canonical_openai
+import seyal_ai.platform.llm.router as _canonical_router
 
 # Alias all legacy module paths to canonical platform instances
 sys.modules.setdefault("seyal_ai.llm", _canonical_llm)

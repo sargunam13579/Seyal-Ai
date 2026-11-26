@@ -118,7 +118,7 @@ class LaptopAwarenessService:
 
         # Also scan Start Menu shortcut files (.lnk) for user-facing applications
         start_menu_dirs = [
-            Path(os.environ.get("ProgramData", "C:/ProgramData")) / "Microsoft/Windows/Start Menu/Programs",
+            Path(os.environ.get("PROGRAMDATA", "C:/ProgramData")) / "Microsoft/Windows/Start Menu/Programs",
             Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
         ]
 
@@ -177,7 +177,7 @@ class LaptopAwarenessService:
                 continue
 
         # Sort by memory usage descending
-        running.sort(key=lambda x: x["memory_percent"], reverse=True)
+        running.sort(key=lambda x: float(x.get("memory_percent") or 0.0), reverse=True)
         return running
 
     def get_open_windows(self) -> list[dict[str, Any]]:
@@ -352,7 +352,7 @@ class LaptopAwarenessService:
         # Fast Path 2: Local cache file
         if AWARENESS_CACHE_FILE.exists():
             try:
-                with open(AWARENESS_CACHE_FILE, "r", encoding="utf-8") as f:
+                with open(AWARENESS_CACHE_FILE, encoding="utf-8") as f:
                     data = json.load(f)
                     if data and "installed_apps" in data:
                         self._ram_cache = data

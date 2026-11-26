@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+
 import pytest
 from pydantic import ValidationError
 
@@ -21,9 +22,9 @@ from seyal_ai.agents.browser import (
     BrowserRequest,
     BrowserResponse,
     EphemeralBrowserSession,
+    SemanticDOMExtractor,
     SSRFBlockedException,
     SSRFGuard,
-    SemanticDOMExtractor,
 )
 
 

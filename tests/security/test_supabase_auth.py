@@ -13,6 +13,7 @@ from seyal_ai.security.supabase_auth import decode_supabase_jwt, verify_supabase
 def test_supabase_jwt_signature_verification_cannot_be_disabled():
     """decode_supabase_jwt cannot be instructed to disable signature verification."""
     import inspect
+
     import pytest
 
     # 1. Parameter signature check: verify_signature parameter must not exist
@@ -245,6 +246,7 @@ def test_auth_me_endpoint_production_rejects_unauthenticated():
 def test_production_security_validation():
     """Production configuration must reject unsafe settings at startup."""
     import pytest
+
     from seyal_ai.core.config import SecuritySettings
 
     valid_secret = "production-supabase-jwt-secret-32-chars-long!"
@@ -362,6 +364,7 @@ def test_token_signed_with_service_role_key_rejected_when_jwt_secret_configured(
 def test_production_startup_fails_if_jwt_secret_empty_even_with_service_role_key():
     """Production startup must fail closed if supabase_jwt_secret is empty, even if service role key is present."""
     import pytest
+
     from seyal_ai.core.config import SecuritySettings
 
     with pytest.raises(ValueError, match="Unsafe production configuration: Supabase JWT secret"):

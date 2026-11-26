@@ -6,8 +6,6 @@ context, and conversation history. Supports Tamil/English/Tanglish code-switchin
 
 from __future__ import annotations
 
-from typing import Any
-
 from seyal_ai.utils.logging import get_logger
 
 log = get_logger("personal.persona")
@@ -85,9 +83,9 @@ class PersonaAdapter:
 
     def _inject_tamil_markers(self, text: str) -> str:
         """Inject Tamil vocabulary for code-switching."""
-        tamil_markers = ["pannu", "pannunga", "seidu", "vaanga"]
-        # Simple insertion - in production, this would be linguistic routing
-        if "yes" in text.lower() or "sure" in text.lower():
-            text = text.replace("yes", "pannu", 1)
-            text = text.replace("sure", "vaanga", 1)
-        return text
+        replacements = {"yes": "pannu", "sure": "vaanga", "done": "seidu"}
+        updated = text
+        for eng, tam in replacements.items():
+            if eng in updated.lower():
+                updated = updated.replace(eng, tam, 1)
+        return updated

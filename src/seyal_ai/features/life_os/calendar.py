@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any
 from uuid import uuid4
 
 from seyal_ai.features.life_os.models import CalendarEvent
@@ -12,44 +12,44 @@ log = get_logger("life_os.calendar")
 
 class CalendarProvider:
     """Abstract base class for calendar providers."""
-    
-    def get_events(self, start: datetime, end: datetime) -> List[Dict[str, Any]]:
+
+    def get_events(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
         raise NotImplementedError("Subclasses must implement get_events")
-    
-    def add_event(self, event: Dict[str, Any]) -> str:
+
+    def add_event(self, event: dict[str, Any]) -> str:
         raise NotImplementedError("Subclasses must implement add_event")
-    
-    def update_event(self, event_id: str, updates: Dict[str, Any]) -> None:
+
+    def update_event(self, event_id: str, updates: dict[str, Any]) -> None:
         raise NotImplementedError("Subclasses must implement update_event")
-    
+
     def delete_event(self, event_id: str) -> None:
         raise NotImplementedError("Subclasses must implement delete_event")
 
 
 class LocalCalendar(CalendarProvider):
     """Local calendar with zero internet dependency using in-memory storage."""
-    
+
     def __init__(self):
-        self._events: List[Dict[str, Any]] = []
+        self._events: list[dict[str, Any]] = []
         self._initialized = False
-    
+
     def initialize(self) -> None:
         """Initialize the calendar."""
         self._initialized = True
         log.info("Local calendar initialized")
-    
-    def get_events(self, start: datetime, end: datetime) -> List[Dict[str, Any]]:
+
+    def get_events(self, start: datetime, end: datetime) -> list[dict[str, Any]]:
         if not self._initialized:
             self.initialize()
-        result: List[Dict[str, Any]] = []
+        result: list[dict[str, Any]] = []
         for event in self._events:
             event_start = event.get("start_time", datetime.min)
             event_end = event.get("end_time", datetime.min)
             if event_start <= end and event_end >= start:
                 result.append(event)
         return result
-    
-    def add_event(self, event: Dict[str, Any]) -> str:
+
+    def add_event(self, event: dict[str, Any]) -> str:
         if not self._initialized:
             self.initialize()
         self._events.append(event)
@@ -58,15 +58,15 @@ class LocalCalendar(CalendarProvider):
             event_id = f"ev_{len(self._events)}"
             event["event_id"] = event_id
         return event_id
-    
-    def update_event(self, event_id: str, updates: Dict[str, Any]) -> None:
+
+    def update_event(self, event_id: str, updates: dict[str, Any]) -> None:
         if not self._initialized:
             return
         for event in self._events:
             if event.get("event_id") == event_id:
                 event.update(updates)
                 break
-    
+
     def delete_event(self, event_id: str) -> None:
         if not self._initialized:
             return
@@ -96,7 +96,7 @@ class LocalCalendar(CalendarProvider):
             raise ValueError("recurrence must be 'daily' or 'weekly'")
         interval = timedelta(days=1 if normalized == "daily" else 7)
         duration = details.pop("duration", timedelta(hours=1))
-        first = None
+        first: CalendarEvent | None = None
         for occurrence in range(count):
             event_start = start + interval * occurrence
             event = self.create_event(
@@ -105,9 +105,10 @@ class LocalCalendar(CalendarProvider):
             )
             if first is None:
                 first = event
+        assert first is not None
         return first
 
-    def get_event(self, event_id: str) -> Optional[CalendarEvent]:
+    def get_event(self, event_id: str) -> CalendarEvent | None:
         if not self._initialized:
             return None
         for event in self._events:
@@ -116,18 +117,18 @@ class LocalCalendar(CalendarProvider):
         return None
 
 
-def detect_conflicts(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def detect_conflicts(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Detect overlapping events in a list.
-    
+
     Args:
         events: List of events with start_time and end_time fields
-        
+
     Returns:
         List of conflict dicts with event_ids and severity
     """
-    conflicts: List[Dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
     sorted_events = sorted(events, key=lambda e: e.get("start_time", datetime.min))
-    
+
     for i in range(len(sorted_events)):
         for j in range(i + 1, len(sorted_events)):
             ev_i = sorted_events[i]
@@ -136,12 +137,12 @@ def detect_conflicts(events: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             end_i = ev_i.get("end_time", datetime.min)
             start_j = ev_j.get("start_time", datetime.min)
             end_j = ev_j.get("end_time", datetime.min)
-            
+
             if end_i > start_j and start_i < end_j:
                 conflicts.append({
                     "event_id_i": ev_i.get("event_id", "unknown"),
                     "event_id_j": ev_j.get("event_id", "unknown"),
                     "severity": "high" if end_i - start_i > timedelta(hours=2) else "medium"
                 })
-    
+
     return conflicts

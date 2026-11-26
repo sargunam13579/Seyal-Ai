@@ -18,7 +18,6 @@ from typing import Any
 from seyal_ai.llm.prompts.language_guardrail import (
     get_localized_response,
     get_user_language_profile,
-    is_user_tamil_preferred,
 )
 from seyal_ai.utils.events import get_event_bus
 from seyal_ai.utils.logging import get_logger

@@ -8,6 +8,11 @@ override strategy: default.toml → {env}.toml → .env → environment variable
 from __future__ import annotations
 
 import os
+
+# ---------------------------------------------------------------------------
+# Path resolution
+# ---------------------------------------------------------------------------
+import sys as _sys
 import tomllib
 from pathlib import Path
 from typing import Any, Self
@@ -16,17 +21,12 @@ from dotenv import load_dotenv
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings
 
-# ---------------------------------------------------------------------------
-# Path resolution
-# ---------------------------------------------------------------------------
-
-import sys as _sys
 
 def _get_project_root() -> Path:
     """Return the project root, compatible with both normal and PyInstaller frozen execution."""
     if getattr(_sys, 'frozen', False) and hasattr(_sys, '_MEIPASS'):
         # Running as a PyInstaller bundle — _MEIPASS is the temp extraction dir
-        return Path(getattr(_sys, '_MEIPASS'))
+        return Path(_sys._MEIPASS)
     # Running normally — go 3 levels up from this file: seyal_ai/core/config.py -> seyal_ai/
     return Path(__file__).resolve().parents[3]
 

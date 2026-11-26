@@ -10,16 +10,16 @@ a stop flag between each sentence.
 
 from __future__ import annotations
 
-from .sentence import _split_sentences, resolve_multilingual_voice
 from .engines import (
     BaseTTSProvider,
-    TTSError,
     EdgeTTSProvider,
     KokoroTTSProvider,
     Pyttsx3TTSProvider,
     TTSEngine,
+    TTSError,
     _edge_tts_cache,
 )
+from .sentence import _split_sentences, resolve_multilingual_voice
 
 __all__ = [
     "TTSEngine",

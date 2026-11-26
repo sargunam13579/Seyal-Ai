@@ -8,13 +8,10 @@ Provides screen perception, UI bounding box grounding, dual-language OCR
 from __future__ import annotations
 
 import time
-from typing import Any
 
 from seyal_ai.agents.vision.capture import ScreenCaptureService
 from seyal_ai.agents.vision.grounding import UIGroundingEngine
 from seyal_ai.agents.vision.models import (
-    BoundingBox,
-    DetectedElement,
     VisionRequest,
     VisionResponse,
 )
@@ -71,7 +68,7 @@ class VisionAgent:
                 )
 
             # 2. Prepare target image bytes for downstream vision tasks
-            img_bytes = request.image_bytes
+            img_bytes = request.image_bytes or b""
             width = 0
             height = 0
             if not img_bytes:

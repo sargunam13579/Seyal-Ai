@@ -51,6 +51,7 @@ async def get_identity(request: Request) -> IdentityResponse:
     user_name = identity.user_name
     try:
         from fastapi.security import HTTPBearer
+
         from seyal_ai.security.supabase_auth import get_current_user
 
         security_bearer = HTTPBearer(auto_error=False)
@@ -66,9 +67,10 @@ async def get_identity(request: Request) -> IdentityResponse:
                 user_name = jwt_name
             else:
                 # Fall back to a DB lookup only when the JWT has no name stored
+                from sqlalchemy import select
+
                 from seyal_ai.database.engine import get_session
                 from seyal_ai.database.models import User
-                from sqlalchemy import select
 
                 async with get_session() as session:
                     stmt = select(User).where(User.id == current_user.user_id)

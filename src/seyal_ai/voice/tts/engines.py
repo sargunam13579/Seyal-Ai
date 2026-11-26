@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from seyal_ai.utils.logging import get_logger
+
 from .sentence import _split_sentences, resolve_multilingual_voice
 
 log = get_logger("voice.tts.engines")
@@ -349,6 +350,7 @@ class KokoroTTSProvider(BaseTTSProvider):
             pipe = self._ensure_pipeline()
             import io
             import wave
+
             import numpy as np
 
             if hasattr(pipe, "create") and getattr(type(pipe), "__name__", "") == "Kokoro":
@@ -407,6 +409,7 @@ class KokoroTTSProvider(BaseTTSProvider):
             pipe = self._ensure_pipeline()
             import io
             import wave
+
             import numpy as np
 
             if hasattr(pipe, "create") and getattr(type(pipe), "__name__", "") == "Kokoro":
@@ -601,11 +604,15 @@ class TTSEngine:
                 log.info("TTS streaming stopped by interruption")
                 break
             try:
-                if hasattr(self._provider, "synthesize_streaming"):
-                    async for chunk in self._provider.synthesize_streaming(sentence):
+                provider = self._provider
+                if provider is None:
+                    raise TTSError("No TTS provider configured")
+                stream_fn = getattr(provider, "synthesize_streaming", None)
+                if callable(stream_fn):
+                    async for chunk in stream_fn(sentence):
                         yield chunk
                 else:
-                    chunk = await self._provider.synthesize(sentence)
+                    chunk = await self.synthesize(sentence)
                     yield chunk
             except TTSError as e:
                 log.error("TTS streaming failed for sentence: %s", e)

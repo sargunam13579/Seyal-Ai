@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.llm.prompts as _canonical_prompts
 
 sys.modules.setdefault("seyal_ai.llm.prompts", _canonical_prompts)

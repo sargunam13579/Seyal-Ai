@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import re
 import wave
+
 import numpy as np
 
 from seyal_ai.utils.logging import get_logger

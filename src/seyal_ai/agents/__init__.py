@@ -36,6 +36,7 @@ __all__ = [
 
 # Backward compatibility alias for laptop agent (now consolidated under computer_use.laptop)
 import sys
+
 from seyal_ai.agents.computer_use import laptop as _cu_laptop
 from seyal_ai.agents.computer_use.laptop import agent as _cu_laptop_agent
 from seyal_ai.agents.computer_use.laptop import protocol as _cu_laptop_proto

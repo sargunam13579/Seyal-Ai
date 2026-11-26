@@ -13,7 +13,6 @@ import platform
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
 
 from seyal_ai.agents.terminal.models import TerminalRequest, TerminalResponse
 from seyal_ai.utils.logging import get_logger

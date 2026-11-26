@@ -1,8 +1,24 @@
+"""Backward-compatibility forwarder for `seyal_ai.agents.laptop.protocol`."""
+
+from __future__ import annotations
+
 import sys
+
 from seyal_ai.agents.computer_use.laptop import protocol as _target
+from seyal_ai.agents.computer_use.laptop.protocol import (
+    AgentHeartbeat,
+    DeviceRegistration,
+    DeviceStatus,
+    ToolExecutionRequest,
+    ToolExecutionResponse,
+)
 
-for attr in dir(_target):
-    if not attr.startswith("__"):
-        globals()[attr] = getattr(_target, attr)
+sys.modules.setdefault("seyal_ai.agents.laptop.protocol", _target)
 
-sys.modules[__name__] = _target
+__all__ = [
+    "AgentHeartbeat",
+    "DeviceRegistration",
+    "DeviceStatus",
+    "ToolExecutionRequest",
+    "ToolExecutionResponse",
+]

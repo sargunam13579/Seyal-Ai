@@ -8,7 +8,7 @@ and compresses into WebP/JPEG to satisfy size budgets (< 500 KB) and low latency
 from __future__ import annotations
 
 import io
-from typing import Tuple
+
 from PIL import Image, ImageGrab
 
 from seyal_ai.utils.logging import get_logger
@@ -85,7 +85,7 @@ class ScreenCaptureService:
         qual = quality or self._quality
         fmt = image_format.upper()
 
-        img = Image.open(io.BytesIO(image_bytes))
+        img: Image.Image = Image.open(io.BytesIO(image_bytes))
         orig_w, orig_h = img.size
 
         if orig_w > max_dim or orig_h > max_dim:

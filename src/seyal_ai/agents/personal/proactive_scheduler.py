@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
-from typing import Any
+from datetime import UTC, datetime
 
 from seyal_ai.agents.personal.models import ProactiveEvent
 from seyal_ai.utils.logging import get_logger
@@ -40,7 +39,7 @@ class ProactiveScheduler:
         """Check if currently in Do Not Disturb mode."""
         if self.dnd_until is None:
             return False
-        return datetime.now(timezone.utc) < self.dnd_until
+        return datetime.now(UTC) < self.dnd_until
 
     def add_event(self, event: ProactiveEvent) -> None:
         """Add a proactive event to the queue."""
@@ -70,11 +69,11 @@ class ProactiveScheduler:
 
                 # Check if any events are due
                 now = time.time()
-                
+
                 # Process events from the queue
                 while self.event_queue:
                     event = self.event_queue[0]
-                    
+
                     # Check if event trigger time has passed
                     if event.trigger_time.timestamp() <= now:
                         # Apply interruption policy
@@ -114,7 +113,7 @@ class ProactiveScheduler:
         # If in DND mode, only allow urgent events
         if self.is_dnd():
             return event.priority in ("urgent", "critical")
-        
+
         # Check rate limiting
         return True
 
@@ -124,10 +123,10 @@ class ProactiveScheduler:
         log.info(f"  Event type: {event.event_type}")
         log.info(f"  Priority: {event.priority}")
         log.info(f"  User input: {event.user_input}")
-        
+
         # In a full implementation, this would:
         # 1. Send a notification through the appropriate channel
         # 2. Update the event as dispatched
         # 3. Log the notification for analytics
-        
+
         self.last_proactive = time.time()

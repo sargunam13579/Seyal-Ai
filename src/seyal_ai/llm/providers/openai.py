@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.llm.providers.openai as _canonical_openai
 
 sys.modules.setdefault("seyal_ai.llm.providers.openai", _canonical_openai)

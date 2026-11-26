@@ -63,7 +63,7 @@ class IdempotencyManager:
             separators=(",", ":"),
         )
         hasher = hashlib.sha256()
-        hasher.update(f"{client_id}:{client_timestamp}:{canonical_json}".encode("utf-8"))
+        hasher.update(f"{client_id}:{client_timestamp}:{canonical_json}".encode())
         return hasher.hexdigest()
 
     @staticmethod

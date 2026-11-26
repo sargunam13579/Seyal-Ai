@@ -3,7 +3,9 @@
 Canonical location: `seyal_ai.platform.security.redaction`.
 """
 from __future__ import annotations
+
 import sys
+
 from seyal_ai.platform.security import redaction as _canonical_module
 from seyal_ai.platform.security.redaction import REDACTED_STR, sanitize_payload
 

@@ -8,7 +8,6 @@ with the conversational brain (Thread 2) and visual HUD WebSockets.
 from __future__ import annotations
 
 import time
-from typing import Any
 from dataclasses import dataclass, field
 
 from seyal_ai.utils.logging import get_logger

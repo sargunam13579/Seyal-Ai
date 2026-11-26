@@ -12,19 +12,17 @@ from __future__ import annotations
 
 import time
 from typing import Any
+
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from seyal_ai.agents.supervisor.models import (
-    SubTask,
     SupervisorRequest,
     SupervisorResponse,
-    TaskPlan,
-    TaskStatus,
 )
 from seyal_ai.agents.supervisor.planner import TaskPlanner
 from seyal_ai.agents.supervisor.router import DomainAgentRouter
 from seyal_ai.platform.security.audit import AuditLogger
-from seyal_ai.security.policy_engine import PolicyEngine, RiskTier
+from seyal_ai.security.policy_engine import PolicyEngine
 from seyal_ai.utils.logging import get_logger
 
 log = get_logger("supervisor.orchestrator")
@@ -76,7 +74,6 @@ class SupervisorOrchestrator:
             )
 
         step_results: dict[str, Any] = {}
-        executed_steps: list[SubTask] = []
 
         # Find approval token if provided
         primary_token = request.approval_tokens[0] if request.approval_tokens else None

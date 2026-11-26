@@ -24,6 +24,7 @@ async def bring_window_to_foreground(query: str) -> bool:
     def _force_front() -> bool:
         try:
             import ctypes
+
             import win32gui
             import win32process
 
@@ -46,9 +47,7 @@ async def bring_window_to_foreground(query: str) -> bool:
                     t = raw_t.lower().strip()
                     if not t:
                         return True  # Never match empty window titles
-                    if q in t or (t and t in q):
-                        matched_hwnds.append(hwnd)
-                    elif ("camera" in q or "webcam" in q) and "camera" in t:
+                    if q in t or (t and t in q) or ("camera" in q or "webcam" in q) and "camera" in t:
                         matched_hwnds.append(hwnd)
                 return True
 
@@ -63,9 +62,7 @@ async def bring_window_to_foreground(query: str) -> bool:
                         w_title = (w.title or "").lower().strip()
                         if not w_title:
                             continue
-                        if q in w_title or (w_title and w_title in q):
-                            matched_hwnds.append(w._hWnd)
-                        elif ("camera" in q or "webcam" in q) and "camera" in w_title:
+                        if q in w_title or (w_title and w_title in q) or ("camera" in q or "webcam" in q) and "camera" in w_title:
                             matched_hwnds.append(w._hWnd)
                 except Exception:
                     pass
@@ -262,7 +259,7 @@ async def execute_open_app(action: ComputerAction) -> dict[str, Any]:
             # Direct OS Shell Fallback
             cmd = target
             subprocess.Popen(cmd, shell=True)
-        
+
         # Wait for app window to appear and bring it to foreground without shrinking
         brought = await bring_window_to_foreground(target)
         if not brought:

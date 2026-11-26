@@ -1,5 +1,4 @@
 """Platform Voice infrastructure."""
-from seyal_ai.voice.vad import VoiceActivityDetector, VADState
 from seyal_ai.voice.pipeline.orchestrator import VoicePipeline
 from seyal_ai.voice.stt.engines import (
     BaseSTTProvider,
@@ -19,6 +18,7 @@ from seyal_ai.voice.tts.engines import (
     TTSEngine,
     TTSError,
 )
+from seyal_ai.voice.vad import VADState, VoiceActivityDetector
 
 __all__ = [
     "VoiceActivityDetector",

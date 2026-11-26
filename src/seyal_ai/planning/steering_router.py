@@ -12,10 +12,9 @@ Dispatches mid-flight interruptions and user utterances into:
 from __future__ import annotations
 
 import asyncio
-from enum import StrEnum
 import json
 import re
-from typing import Any
+from enum import StrEnum
 
 from seyal_ai.llm.providers.base import LLMMessage, ModelTier
 from seyal_ai.llm.router import ModelRouter

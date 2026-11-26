@@ -667,7 +667,7 @@ async def _handle_command(
                 st = res.get("status", "unknown")
                 steps_count = res.get("steps_executed", 0)
                 narration = res.get("narration") or "Task execution complete."
-                
+
                 # Render steps table
                 history = res.get("history", [])
                 if history:
@@ -684,7 +684,7 @@ async def _handle_command(
                             f"{s.get('elapsed_seconds', 0)}s",
                         )
                     console.print(table)
-                
+
                 if st == "completed":
                     print_success(f"🎉 {narration} (Completed in {steps_count} steps)")
                 elif st == "waiting_user":

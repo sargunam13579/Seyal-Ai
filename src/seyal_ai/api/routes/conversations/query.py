@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+
 from fastapi import HTTPException, Request
 
 from seyal_ai.api.schemas import (

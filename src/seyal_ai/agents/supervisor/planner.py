@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import re
 import uuid
-from typing import Any
 
 from seyal_ai.agents.supervisor.models import SubTask, TaskPlan, TaskStatus
 from seyal_ai.utils.logging import get_logger

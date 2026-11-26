@@ -45,18 +45,18 @@ class NarrationTelemetryMixin:
         active_window = getattr(self, "get_active_window", lambda: "Desktop / Windows Shell")()
         battery = getattr(self, "get_battery_telemetry", lambda: {"available": False, "percent": 100, "status_text": "AC Power"})()
         hardware = getattr(self, "get_hardware_diagnostics", lambda: {"cpu_percent": 0.0, "ram_percent": 0.0})()
-        hub = getattr(self, "get_user_hub_context", lambda: {"pending_reminders": [], "active_standing_rules": [], "user_knowledge": {}})()
-        downloads = getattr(self, "get_recent_downloads", lambda limit=2: [])(limit=2)
+        hub: dict[str, Any] = getattr(self, "get_user_hub_context", lambda: {"pending_reminders": [], "active_standing_rules": [], "user_knowledge": {}})()
+        downloads: list[dict[str, Any]] = getattr(self, "get_recent_downloads", lambda limit=2: [])(limit=2)
         network = getattr(self, "get_network_telemetry", lambda: {"status_text": "Disconnected"})()
         displays = getattr(self, "get_display_telemetry", lambda: {"status_text": "1 display"})()
-        storage = getattr(self, "get_storage_telemetry", lambda: [])()
+        storage: list[dict[str, Any]] = getattr(self, "get_storage_telemetry", lambda: [])()
         resources = getattr(self, "get_resource_telemetry", lambda: {"status_text": "Normal"})()
-        desktop_files = getattr(self, "get_recent_desktop_files", lambda limit=2: [])(limit=2)
+        desktop_files: list[dict[str, Any]] = getattr(self, "get_recent_desktop_files", lambda limit=2: [])(limit=2)
 
-        voice_settings = getattr(self, "get_voice_settings", lambda: {})()
-        permissions = getattr(self, "get_permissions_overview", lambda: {})()
-        tasks = getattr(self, "get_task_manager_overview", lambda: {})()
-        ai_models = getattr(self, "get_ai_models_overview", lambda: {})()
+        voice_settings: dict[str, Any] = getattr(self, "get_voice_settings", lambda: {})()
+        permissions: dict[str, Any] = getattr(self, "get_permissions_overview", lambda: {})()
+        tasks: dict[str, Any] = getattr(self, "get_task_manager_overview", lambda: {})()
+        ai_models: dict[str, Any] = getattr(self, "get_ai_models_overview", lambda: {})()
 
         return {
             "active_window": active_window,

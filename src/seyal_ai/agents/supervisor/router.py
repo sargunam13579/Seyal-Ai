@@ -61,26 +61,26 @@ class DomainAgentRouter:
             command = params.get("command", "echo default")
             working_dir = params.get("working_dir")
             timeout_seconds = params.get("timeout_seconds", 30.0)
-            req = TerminalRequest(
+            term_req = TerminalRequest(
                 command=command,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
             )
-            res = await self.terminal.execute(req)
+            term_res = await self.terminal.execute(term_req)
             return {
-                "success": res.exit_code == 0 and res.error is None,
-                "stdout": res.stdout,
-                "stderr": res.stderr,
-                "exit_code": res.exit_code,
-                "safety_status": res.safety_status,
-                "duration_ms": res.duration_ms,
-                "error": res.error,
+                "success": term_res.exit_code == 0 and term_res.error is None,
+                "stdout": term_res.stdout,
+                "stderr": term_res.stderr,
+                "exit_code": term_res.exit_code,
+                "safety_status": term_res.safety_status,
+                "duration_ms": term_res.duration_ms,
+                "error": term_res.error,
             }
 
         elif agent_type == "computer_use":
             action = subtask.action
             coord = (params["x"], params["y"]) if "x" in params and "y" in params else None
-            req = ComputerUseRequest(
+            cu_req = ComputerUseRequest(
                 action_type=action,
                 coordinate=coord,
                 text=params.get("text"),
@@ -88,35 +88,35 @@ class DomainAgentRouter:
             # Execute on computer use agent or executor
             cu: Any = self.computer_use
             if hasattr(cu, "execute") and callable(getattr(cu, "execute", None)):
-                res: Any = await cu.execute(req)
+                cu_res: Any = await cu.execute(cu_req)
                 return {
-                    "success": getattr(res, "success", True),
-                    "action_type": getattr(res, "action_type", action),
-                    "duration_ms": getattr(res, "duration_ms", 0.0),
-                    "error": getattr(res, "error", None),
+                    "success": getattr(cu_res, "success", True),
+                    "action_type": getattr(cu_res, "action_type", action),
+                    "duration_ms": getattr(cu_res, "duration_ms", 0.0),
+                    "error": getattr(cu_res, "error", None),
                 }
             return {"success": True, "action_type": action}
 
         elif agent_type == "browser":
             action = subtask.action
-            req = BrowserRequest(
+            browser_req = BrowserRequest(
                 action_type=action,
                 url=params.get("url"),
                 selector=params.get("selector"),
                 text=params.get("text"),
             )
-            res = await self.browser.execute(req)
+            browser_res = await self.browser.execute(browser_req)
             return {
-                "success": res.success,
-                "url": res.current_url,
-                "title": res.title,
-                "duration_ms": res.duration_ms,
-                "error": res.error,
+                "success": browser_res.success,
+                "url": browser_res.current_url,
+                "title": browser_res.title,
+                "duration_ms": browser_res.duration_ms,
+                "error": browser_res.error,
             }
 
         elif agent_type == "devices":
             action = subtask.action
-            req = DeviceRequest(
+            dev_req = DeviceRequest(
                 action_type=action,
                 device_id=params.get("device_id", "emulator-5554"),
                 device_token=params.get("device_token"),
@@ -124,31 +124,31 @@ class DomainAgentRouter:
                 y=params.get("y"),
                 text=params.get("text"),
             )
-            res = await self.devices.execute(req)
+            dev_res = await self.devices.execute(dev_req)
             return {
-                "success": res.success,
-                "action_type": res.action_type,
-                "device_id": res.device_id,
-                "duration_ms": res.duration_ms,
-                "error": res.error,
+                "success": dev_res.success,
+                "action_type": dev_res.action_type,
+                "device_id": dev_res.device_id,
+                "duration_ms": dev_res.duration_ms,
+                "error": dev_res.error,
             }
 
         elif agent_type == "vision":
             action = subtask.action
-            req = VisionRequest(
+            vis_req = VisionRequest(
                 action_type=action,
                 image_bytes=params.get("image_bytes"),
                 target_label=params.get("target_label"),
                 image_format=params.get("image_format", "JPEG"),
             )
-            res = await self.vision.execute(req)
+            vis_res = await self.vision.execute(vis_req)
             return {
-                "success": res.success,
-                "action_type": res.action_type,
-                "ocr_text": res.ocr_text,
-                "elements_count": len(res.elements),
-                "duration_ms": res.duration_ms,
-                "error": res.error,
+                "success": vis_res.success,
+                "action_type": vis_res.action_type,
+                "ocr_text": vis_res.ocr_text,
+                "elements_count": len(vis_res.elements),
+                "duration_ms": vis_res.duration_ms,
+                "error": vis_res.error,
             }
 
         else:

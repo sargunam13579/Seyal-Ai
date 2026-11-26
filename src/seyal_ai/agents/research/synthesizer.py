@@ -45,7 +45,7 @@ class ResearchSynthesizer:
 
         resp = await self._router.generate(
             messages=[LLMMessage(role="user", content=prompt)],
-            tier=ModelTier.PRIMARY,
+            tier=ModelTier.SMART,
             temperature=0.3,
         )
 

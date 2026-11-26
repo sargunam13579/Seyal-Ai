@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.memory.context_resolver as _canonical_context_resolver
 
 sys.modules.setdefault("seyal_ai.memory.context_resolver", _canonical_context_resolver)

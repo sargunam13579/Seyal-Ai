@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.llm.providers as _canonical_providers
 
 sys.modules.setdefault("seyal_ai.llm.providers", _canonical_providers)

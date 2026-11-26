@@ -81,6 +81,8 @@ class DeviceDispatcher:
             action_type=action_type,
             action_payload=action_payload,
             authorization_verified=self._check_authorization(user_input),
+            dispatched_at=None,
+            completed=False,
         )
 
     def _classify_action(self, user_input: str) -> str:

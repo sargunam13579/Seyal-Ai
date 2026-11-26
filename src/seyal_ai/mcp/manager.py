@@ -130,7 +130,7 @@ class McpManager:
             return defaults
 
         try:
-            with open(self._path, "r", encoding="utf-8") as f:
+            with open(self._path, encoding="utf-8") as f:
                 data = json.load(f)
             configs = [McpServerConfig(**item) for item in data]
             return configs or self._default_configs()
@@ -223,7 +223,7 @@ class McpManager:
     async def register_tools(self, registry: ToolRegistry) -> int:
         """Register all tools from active MCP servers into Seyal AI ToolRegistry."""
         count = 0
-        for server_id, client in self._clients.items():
+        for client in self._clients.values():
             if not client.is_running:
                 continue
             tools = await client.refresh_tools()

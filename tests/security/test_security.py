@@ -63,6 +63,7 @@ class TestSecretVaultAndEncryption:
         """Tampered ciphertext or modified authentication tag causes decryption to fail."""
         import base64
         import json
+
         from cryptography.exceptions import InvalidTag
 
         vault_path = tmp_path / "vault_tamper.enc"

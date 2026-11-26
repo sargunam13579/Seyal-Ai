@@ -12,13 +12,13 @@ Acceptance Criteria Verified:
 from __future__ import annotations
 
 import io
+
 import pytest
 from PIL import Image
 from pydantic import ValidationError
 
 from seyal_ai.agents.vision import (
     BoundingBox,
-    DetectedElement,
     DualLanguageOCREngine,
     ScreenCaptureService,
     UIGroundingEngine,

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 
-class AgentRole(str, Enum):
+class AgentRole(StrEnum):
     CEO = "ceo_planner"
     PRODUCT_MANAGER = "product_manager"
     ARCHITECT = "system_architect"

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone, timedelta
-from typing import Any, List, Optional
+from datetime import UTC, datetime
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CalendarEvent(BaseModel):
@@ -32,7 +32,7 @@ class EmailItem(BaseModel):
     category: str = Field("NEWSLETTER", description="Category: URGENT|ACTION_REQUIRED|NEWSLETTER|SPAM")
     is_read: bool = Field(False, description="Whether the email has been read")
     has_attachments: bool = Field(False, description="Whether the email has attachments")
-    received_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="When the email was received")
+    received_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="When the email was received")
 
 
 class DailyBriefing(BaseModel):
@@ -42,12 +42,12 @@ class DailyBriefing(BaseModel):
     briefing_type: str = Field("morning", description="Type: morning|evening")
     weather_forecast: str = Field("", description="Weather summary")
     schedule_breakdown: str = Field("", description="Chronological schedule with travel buffers")
-    high_priority_tasks: List[str] = Field(default_factory=list, description="Top priority tasks for the day")
-    urgent_emails: List[str] = Field(default_factory=list, description="Urgent email subjects needing reply")
-    completed_tasks: List[str] = Field(default_factory=list, description="Tasks completed today")
-    rollover_tasks: List[str] = Field(default_factory=list, description="Tasks rolled over to tomorrow")
-    tomorrow_schedule: List[str] = Field(default_factory=list, description="Tomorrow's morning schedule preview")
-    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="When the briefing was generated")
+    high_priority_tasks: list[str] = Field(default_factory=list, description="Top priority tasks for the day")
+    urgent_emails: list[str] = Field(default_factory=list, description="Urgent email subjects needing reply")
+    completed_tasks: list[str] = Field(default_factory=list, description="Tasks completed today")
+    rollover_tasks: list[str] = Field(default_factory=list, description="Tasks rolled over to tomorrow")
+    tomorrow_schedule: list[str] = Field(default_factory=list, description="Tomorrow's morning schedule preview")
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="When the briefing was generated")
 
 
 class VaultRecord(BaseModel):
@@ -59,6 +59,6 @@ class VaultRecord(BaseModel):
     category: str = Field("other", description="Sensitive record category")
     sensitive_data: dict[str, Any] = Field(default_factory=dict, description="Sensitive record contents")
     description: str = Field("", description="Optional human-readable description")
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="When the record was created")
-    last_accessed: datetime = Field(default_factory=lambda: datetime.now(timezone.utc), description="When the record was last accessed")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC), description="When the record was created")
+    last_accessed: datetime = Field(default_factory=lambda: datetime.now(UTC), description="When the record was last accessed")
     requires_master_unlock: bool = Field(True, description="Whether master PIN/biometric is required for decryption")

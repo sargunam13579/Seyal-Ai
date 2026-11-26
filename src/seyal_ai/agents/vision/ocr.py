@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 from typing import NamedTuple
+
 from PIL import Image
 
 from seyal_ai.utils.logging import get_logger
@@ -93,7 +94,7 @@ class DualLanguageOCREngine:
         try:
             img = Image.open(io.BytesIO(image_bytes))
             # Check if there is text in PNG or JPEG metadata
-            for key, val in img.info.items():
+            for val in img.info.values():
                 if isinstance(val, str) and len(val.strip()) > 0:
                     return val.strip()
         except Exception:

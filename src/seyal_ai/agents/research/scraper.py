@@ -8,10 +8,9 @@ concurrent scraping, and PDF chunking will be added in later commits.
 from __future__ import annotations
 
 import asyncio
-import math
+import random
 import re
 import time
-from typing import Any
 
 from seyal_ai.utils.logging import get_logger
 
@@ -70,7 +69,7 @@ class RateLimiter:
             self._last_refill = now
         if status == 429:
             base = 1.5
-            jitter = math.random() * 0.5
+            jitter = random.random() * 0.5
             sleep = base + jitter
             return sleep, True
         return 0.0, False

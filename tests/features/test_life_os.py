@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-import pytest
 
-from seyal_ai.features.life_os.models import DailyBriefing, CalendarEvent, EmailItem, VaultRecord
+from seyal_ai.features.life_os.briefing import (
+    synthesize_morning_briefing,
+)
 from seyal_ai.features.life_os.calendar import detect_conflicts
 from seyal_ai.features.life_os.email_triage import classify_email
-from seyal_ai.features.life_os.briefing import synthesize_morning_briefing, synthesize_evening_briefing
+from seyal_ai.features.life_os.manager import LifeOSManager
+from seyal_ai.features.life_os.models import VaultRecord
+
+
 class TestLIFE02:
     """Overlapping calendar events generate a conflict warning flag."""
-    
+
     def test_conflict_detection(self):
         events = [
             {"title": "Meeting A", "start_time": datetime(2024, 1, 1, 9, 0), "end_time": datetime(2024, 1, 1, 10, 0)},
@@ -22,9 +26,8 @@ class TestLIFE02:
 
 class TestLIFE04:
     """Email triage correctly classifies urgent correspondence vs. spam newsletters."""
-    
+
     def test_email_triage_classification(self):
-        from seyal_ai.features.life_os.email_triage import classify_email
         emails = [
             {"subject": "URGENT: Server issue", "category": "URGENT"},
             {"subject": "Weekly newsletter", "category": "NEWSLETTER"},
@@ -38,7 +41,7 @@ class TestLIFE04:
 
 class TestLIFE05:
     """Draft-only invariant strictly verified: system cannot invoke SMTP send_message without human approval."""
-    
+
     def test_draft_only_invariant(self):
         from seyal_ai.features.life_os.email_triage import generate_draft_reply
         draft = generate_draft_reply({"subject": "Test", "body": "Hello"})
@@ -48,9 +51,8 @@ class TestLIFE05:
 
 class TestLIFE07:
     """Morning briefing synthesizes weather, schedule, and priority tasks into a coherent summary."""
-    
+
     def test_morning_briefing_synthesis(self):
-        from seyal_ai.features.life_os.briefing import synthesize_morning_briefing
         calendar_events = [
             {"event_id": "e1", "title": "Team Standup", "start_time": datetime.now(), "end_time": datetime.now() + timedelta(hours=1), "is_all_day": False},
         ]
@@ -65,10 +67,9 @@ class TestLIFE07:
 
 class TestLIFE09:
     """Personal vault encrypts records on disk with AES-256-GCM; plaintext strings are absent from raw storage."""
-    
+
     def test_vault_encryption(self):
-        from seyal_ai.features.life_os.vault import encrypt_record, decrypt_record
-        from seyal_ai.features.life_os.models import VaultRecord
+        from seyal_ai.features.life_os.vault import decrypt_record, encrypt_record
         record = VaultRecord(
             record_id="test_001",
             category="financial",
@@ -83,7 +84,7 @@ class TestLIFE09:
 
 class TestLIFE11:
     """Calendar sync handles daylight saving time (DST) shifts without timezone skew."""
-    
+
     def test_dst_handling(self):
         from seyal_ai.features.life_os.calendar import LocalCalendar
         cal = LocalCalendar()
@@ -98,7 +99,7 @@ class TestLIFE11:
 
 class TestLIFE12:
     """Recurring calendar events (e.g. weekly team sync) expand correctly over a 30-day window."""
-    
+
     def test_recurring_events(self):
         from seyal_ai.features.life_os.calendar import LocalCalendar
         cal = LocalCalendar()
@@ -109,16 +110,14 @@ class TestLIFE12:
             count=4,
         )
         assert event is not None
-from seyal_ai.features.life_os.manager import LifeOSManager
-from seyal_ai.features.life_os.proactive_scheduler import ProactiveScheduler
-from seyal_ai.features.life_os.device_dispatcher import DeviceDispatcher
+
+
 class TestLIFE16:
     """Sensitive health/financial notes in the vault are excluded from general LLM prompt context unless explicitly unlocked."""
-    
+
     def test_vault_sensitivity(self):
-        from seyal_ai.features.life_os.vault import encrypt_record, decrypt_record
-        from seyal_ai.features.life_os.models import VaultRecord
-        
+        from seyal_ai.features.life_os.vault import decrypt_record, encrypt_record
+
         # Financial record
         financial = VaultRecord(
             record_id="fin_001",
@@ -128,7 +127,7 @@ class TestLIFE16:
         encrypted = encrypt_record(financial)
         decrypted = decrypt_record(encrypted)
         assert decrypted.sensitive_data["account_number"] == "123456789"
-        
+
         # Health record
         health = VaultRecord(
             record_id="health_001",
@@ -142,9 +141,8 @@ class TestLIFE16:
 
 class TestLIFE17:
     """Offline briefing generator produces local schedule summaries when cloud weather APIs fail."""
-    
+
     def test_offline_briefing(self):
-        from seyal_ai.features.life_os.briefing import synthesize_morning_briefing
         # Test without external dependencies
         calendar_events = []
         email_items = []
@@ -156,23 +154,21 @@ class TestLIFE17:
 
 class TestLIFE18:
     """Task priority calculation ranks items based on deadline urgency and user preference history."""
-    
+
     def test_task_priority_ranking(self):
-        from seyal_ai.features.life_os.manager import LifeOSManager
         manager = LifeOSManager()
-        # Test priority calculation with deadlines
         events_with_deadlines = [
-            {"title": "Task A", "start_time": datetime.now(), "end_time": datetime.now() + timedelta(days=1)},
             {"title": "Task B", "start_time": datetime.now(), "end_time": datetime.now() + timedelta(days=30)},
+            {"title": "Task A", "start_time": datetime.now(), "end_time": datetime.now() + timedelta(days=1)},
         ]
-        conflicts = manager.conflicts
-        # Tasks with nearer deadlines should be prioritized
-        assert len(conflicts) >= 0  # At minimum, no crash
+        ranked = manager.rank_tasks_by_urgency(events_with_deadlines)
+        assert ranked[0]["title"] == "Task A"
+        assert len(manager.conflicts) == 0
 
 
 class TestLIFE19:
     """Calendar deletion cascades cleanly across reminder schedules."""
-    
+
     def test_calendar_deletion_cascade(self):
         from seyal_ai.features.life_os.calendar import LocalCalendar
         cal = LocalCalendar()
@@ -192,10 +188,10 @@ class TestLIFE19:
 
 class TestLIFE20:
     """End-to-end Life OS workflow: Morning trigger -> schedule aggregation -> email triage -> speech synthesis of briefing."""
-    
+
     def test_e2e_workflow(self):
         from seyal_ai.features.life_os import LifeOSManager
-        
+
         # Initialize manager with sample data
         calendar_events = [
             {"event_id": "e1", "title": "Team Standup", "start_time": datetime.now(), "end_time": datetime.now() + timedelta(hours=1), "is_all_day": False},
@@ -205,23 +201,60 @@ class TestLIFE20:
             {"subject": "Weekly newsletter", "category": "NEWSLETTER"},
         ]
         manager = LifeOSManager(calendar_events=calendar_events, email_items=email_items)
-        
+
         # Generate morning briefing
         briefing = manager.generate_morning_briefing()
         assert briefing.briefing_type == "morning"
-        
+
         # Triage emails
         triaged = manager.triage_recent_emails()
         assert len(triaged) > 0
-        
+
         # Check conflicts
         conflicts = manager.get_conflicts_summary()
         assert conflicts is not None
-        
+
         # Generate evening briefing
         evening = manager.generate_evening_briefing()
         assert evening.briefing_type == "evening"
-        
+
         # All steps completed successfully
         assert briefing is not None
         assert evening is not None
+
+
+class TestLIFEImprovements:
+    """Verifies real-data briefing, accurate email classification, vault PIN gating, and scheduler triggers."""
+
+    def test_long_newsletter_subject_not_marked_urgent(self):
+        category = classify_email(
+            subject="Your weekly technology digest and reading roundup issue 42",
+            body="Curated engineering articles for this week.",
+        )
+        assert category == "NEWSLETTER"
+
+    def test_vault_store_and_pin_unlock(self):
+        manager = LifeOSManager(vault_pin="246810")
+        record = VaultRecord(
+            record_id="sec_note_1",
+            category="financial",
+            sensitive_data={"iban": "DE89370400440532013000"},
+        )
+        manager.store_vault_record(record)
+        assert manager.check_vault_access("sec_note_1", pin="000000") is None
+        unlocked = manager.check_vault_access("sec_note_1", pin="246810")
+        assert unlocked is not None
+        assert unlocked.sensitive_data["iban"] == "DE89370400440532013000"
+
+    def test_morning_briefing_uses_real_tomorrow_events(self):
+        now = datetime(2026, 11, 25, 7, 30)
+        tomorrow_ev = {
+            "event_id": "tmrw_1",
+            "title": "Architecture Sync",
+            "start_time": datetime(2026, 11, 26, 10, 0),
+            "end_time": datetime(2026, 11, 26, 11, 0),
+        }
+        briefing = synthesize_morning_briefing([tomorrow_ev], [], location="Chennai", reference_now=now)
+        assert "Chennai" in briefing.weather_forecast
+        assert "Sunny, 75°F" not in briefing.weather_forecast
+        assert any("Architecture Sync" in item for item in briefing.tomorrow_schedule) or briefing.schedule_breakdown != ""

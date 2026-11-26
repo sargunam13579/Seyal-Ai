@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.llm.prompts.language_guardrail as _canonical_guardrail
 
 sys.modules.setdefault("seyal_ai.llm.prompts.language_guardrail", _canonical_guardrail)

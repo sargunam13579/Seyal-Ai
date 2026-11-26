@@ -19,8 +19,8 @@ from seyal_ai.voice.stt import STTError
 if TYPE_CHECKING:
     from seyal_ai.core.brain import SeyalAiBrain
 
-from .state import InputMode, InteractionMode, PipelineState
-from .audio_playback import play_tts_audio, play_mp3_bytes
+from .audio_playback import play_mp3_bytes, play_tts_audio
+from .state import InteractionMode, PipelineState
 
 log = get_logger("voice.pipeline.orchestrator")
 

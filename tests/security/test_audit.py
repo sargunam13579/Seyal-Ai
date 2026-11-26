@@ -30,14 +30,10 @@ from seyal_ai.platform.database.engine import close_engine, get_session, init_en
 from seyal_ai.platform.database.repositories.audit import AuditRepository
 from seyal_ai.security.audit import AuditLogger
 from seyal_ai.security.redaction import (
-    canonical_json_bytes,
-    is_sensitive_key,
-    normalize_key_for_matching,
     sanitize_payload,
     sanitize_string_patterns,
     sanitize_url,
 )
-
 
 # ===========================================================================
 # 1. KEY-BASED & CASE-INSENSITIVE REDACTION (AUD-01, AUD-02, AUD-16, AUD-36)

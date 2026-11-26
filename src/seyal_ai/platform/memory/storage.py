@@ -10,8 +10,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Any
 
 from seyal_ai.core.config import get_settings
@@ -19,7 +19,6 @@ from seyal_ai.platform.memory.privacy import MemoryPrivacyFilter
 from seyal_ai.platform.memory.types import MemoryCategory, MemoryRecord, PrivacyLevel
 from seyal_ai.platform.memory.vector_store import (
     SemanticVectorStore,
-    compute_embedding,
     compute_embedding_with_model,
 )
 from seyal_ai.utils.logging import get_logger
@@ -102,6 +101,7 @@ class MemoryStorage:
             # Retry atomic replace with exponential backoff.
             max_retries = 5
             for attempt in range(max_retries):
+                assert temp_path is not None
                 try:
                     temp_path.replace(self._path)
                     temp_path = None  # Replaced successfully
@@ -111,6 +111,7 @@ class MemoryStorage:
                         try:
                             if self._path.exists():
                                 self._path.unlink()
+                            assert temp_path is not None
                             temp_path.replace(self._path)
                             temp_path = None
                             break

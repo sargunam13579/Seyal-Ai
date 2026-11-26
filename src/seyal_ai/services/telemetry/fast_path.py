@@ -275,7 +275,7 @@ class FastPathTelemetryMixin:
         """Dynamically extract verified telemetry facts for any query type without canned strings."""
         get_clip = getattr(self, "get_clipboard_preview", lambda: "")
         get_narr = getattr(self, "get_background_task_narrative", lambda: None)
-        get_res = getattr(self, "get_resource_telemetry", lambda scan_processes=True: {})
+        get_res: Any = getattr(self, "get_resource_telemetry", lambda scan_processes=True: {})
         get_v_set = getattr(self, "get_voice_settings", lambda: {"description": "", "friendly_name": "", "speed": 1.0})
         get_perms = getattr(self, "get_permissions_overview", lambda: {"summary_text": "", "granted_count": 0})
         get_tasks = getattr(self, "get_task_manager_overview", lambda: {"summary_text": "", "active_plan_count": 0})

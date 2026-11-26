@@ -3,7 +3,9 @@
 Canonical location: `seyal_ai.platform.security.red_team`.
 """
 from __future__ import annotations
+
 import sys
+
 from seyal_ai.platform.security import red_team as _canonical_module
 from seyal_ai.platform.security.red_team import (
     AttackCategory,

@@ -15,7 +15,6 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from seyal_ai.agents.personal.agent import UniversalPersonalAgent
 from seyal_ai.llm.router import ModelRouter
-from seyal_ai.utils.events import get_event_bus
 
 router = APIRouter(prefix="/api/personal", tags=["personal"])
 
@@ -57,7 +56,7 @@ async def execute_personal(request: dict[str, Any],
             "error": str(exc),
             "conversation_id": conversation_id,
         }
-        raise HTTPException(status_code=500, detail=f"Personal agent failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Personal agent failed: {exc}") from exc
 
     _task_store[conversation_id] = {
         "status": "completed",
@@ -67,7 +66,7 @@ async def execute_personal(request: dict[str, Any],
     return {
         "conversation_id": conversation_id,
         "status": "completed",
-        "response": result["response_text"],
+        "response": result.get("response", result.get("response_text", "")),
         "memory_updated": result.get("memory_updated", False),
         "device_action": result.get("device_action"),
     }
@@ -99,7 +98,7 @@ async def remember_fact(request: dict[str, Any],
                        agent: UniversalPersonalAgent = Depends(get_personal_agent)) -> dict[str, Any]:
     """Store a personal fact from user input."""
     user_input = request.get("user_input", "")
-    
+
     # Extract the fact to remember from the user input
     # Simple heuristic: look for "Remember that..." or "I want to remember..."
     fact = user_input
@@ -108,16 +107,16 @@ async def remember_fact(request: dict[str, Any],
         parts = user_input.lower().split("remember")
         if len(parts) > 1:
             fact = parts[-1].strip()
-    
+
     if not fact:
         raise HTTPException(status_code=400, detail="No fact specified to remember")
-    
+
     try:
         # Create a PersonalRequest-like structure and process it
         result = await agent.converse(f"Remember this: {fact}")
     except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=500, detail=f"Failed to remember: {exc}")
-    
+        raise HTTPException(status_code=500, detail=f"Failed to remember: {exc}") from exc
+
     return {
         "fact": fact,
         "memory_updated": result.get("memory_updated", False),

@@ -18,19 +18,19 @@ from pydantic import BaseModel, Field
 
 from seyal_ai.agents.computer_use.actions import ComputerActionExecutor
 from seyal_ai.agents.computer_use.agent import (
-    ConversationalComputerUseAgent,
     UNIVERSAL_CONVO_FALLBACK,
+    ConversationalComputerUseAgent,
     generate_task_acknowledgment,
-)
-from seyal_ai.llm.prompts.language_guardrail import (
-    get_localized_response,
-    get_user_language_profile,
 )
 from seyal_ai.agents.computer_use.protocol import (
     ActionType,
     AgentStatus,
     ComputerAction,
     SteeringInstruction,
+)
+from seyal_ai.llm.prompts.language_guardrail import (
+    get_localized_response,
+    get_user_language_profile,
 )
 from seyal_ai.utils.logging import get_logger
 
@@ -105,8 +105,10 @@ async def _persist_computer_use_turn(
     """Non-blocking background helper to persist computer-use conversation and messages to Supabase."""
     try:
         from sqlalchemy import select
+
         from seyal_ai.database.engine import get_session
-        from seyal_ai.database.models import Session as DBSession, User
+        from seyal_ai.database.models import Session as DBSession
+        from seyal_ai.database.models import User
         from seyal_ai.database.repositories.conversation import ConversationRepository
 
         async with get_session() as session:
@@ -179,8 +181,8 @@ async def run_computer_use_goal(
     agent = get_agent()
     goal_lower = req.goal.strip().lower()
 
-    from seyal_ai.planning.steering_router import SteeringIntentRouter, IntentClassification
     from seyal_ai.core.telemetry_hub import TelemetryHub
+    from seyal_ai.planning.steering_router import IntentClassification, SteeringIntentRouter
 
     is_running = agent.status in (AgentStatus.ACTING, AgentStatus.THINKING, AgentStatus.OBSERVING) or getattr(agent, "is_task_running", False)
 

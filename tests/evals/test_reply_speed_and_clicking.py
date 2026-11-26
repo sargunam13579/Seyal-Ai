@@ -13,7 +13,6 @@ Total: 25 Test Cases.
 
 from __future__ import annotations
 
-import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -22,7 +21,7 @@ import pytest
 from seyal_ai.agents.computer_use.actions import ComputerActionExecutor
 from seyal_ai.agents.computer_use.protocol import ActionType, ComputerAction
 from seyal_ai.agents.computer_use.shortcuts import detect_fast_shortcut
-from seyal_ai.core.identity import DEFAULT_ASSISTANT_NAME, IdentityConfig, IdentityManager
+from seyal_ai.core.identity import DEFAULT_ASSISTANT_NAME, IdentityManager
 from seyal_ai.llm.prompts.language_guardrail import is_tanglish_style, resolve_language_signals
 from seyal_ai.planning.task_classifier import TaskSemanticClassifier
 from seyal_ai.planning.task_types import TaskIntentType
@@ -200,6 +199,7 @@ class TestTier3ConversationalSpeed:
         elapsed = time.perf_counter() - start
 
         assert ans == 75
+        assert "75" in res_str
         assert elapsed < 1.000, f"Took {elapsed*1000:.2f}ms (exceeded 1000ms SLA)"
 
     def test_speed_15_casual_chit_chat(self):

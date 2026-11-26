@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.memory.vector_store as _canonical_vector_store
 
 sys.modules.setdefault("seyal_ai.memory.vector_store", _canonical_vector_store)

@@ -21,10 +21,9 @@ from seyal_ai.agents.devices import (
     DeviceRequest,
     DeviceResponse,
     DeviceUnauthorizedException,
-    UIElementNode,
     UIHierarchyInspector,
 )
-from seyal_ai.platform.security.pairing import DevicePairingManager, PairedDevice
+from seyal_ai.platform.security.pairing import PairedDevice
 
 
 class MockDevicePairingManager:

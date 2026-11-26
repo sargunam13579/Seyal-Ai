@@ -16,7 +16,6 @@ import logging
 import re
 import time
 import uuid
-from typing import Any, Dict, Optional
 
 from seyal_ai.llm.prompts.language_guardrail import (
     get_localized_response,
@@ -35,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 
 class TaskSemanticClassifier:
-    def __init__(self, router: Optional[ModelRouter] = None) -> None:
+    def __init__(self, router: ModelRouter | None = None) -> None:
         self._router = router or ModelRouter()
 
     async def classify_instruction(self, instruction: str) -> AutonomousTaskSpec:

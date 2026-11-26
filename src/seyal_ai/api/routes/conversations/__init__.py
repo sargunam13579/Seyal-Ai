@@ -5,7 +5,6 @@ List, view, update, delete, and export stored conversations and their messages.
 
 from __future__ import annotations
 
-from typing import Any
 from fastapi import APIRouter
 
 from seyal_ai.api.schemas import (
@@ -16,23 +15,23 @@ from seyal_ai.api.schemas import (
     DeleteResponse,
 )
 
-from .formatters import _format_message_schema
-from .query import (
-    list_conversations,
-    get_conversation,
-    get_conversation_overview,
-)
-from .mutations import (
-    update_conversation,
-    generate_dynamic_conversation_title,
-    edit_conversation_message,
-)
 from .deletion import (
-    delete_conversation,
     batch_delete_conversations,
+    delete_conversation,
     purge_all_conversations,
 )
 from .export import export_conversation
+from .formatters import _format_message_schema
+from .mutations import (
+    edit_conversation_message,
+    generate_dynamic_conversation_title,
+    update_conversation,
+)
+from .query import (
+    get_conversation,
+    get_conversation_overview,
+    list_conversations,
+)
 
 router = APIRouter(tags=["conversations"])
 

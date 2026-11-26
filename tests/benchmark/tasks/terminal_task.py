@@ -1,13 +1,14 @@
 
 
 from dataclasses import dataclass
-from typing import List, Optional
+
+
 @dataclass
 class TerminalTask:
     id: str = "terminal_001"
     name: str = "Developer Workflow Benchmark"
     description: str = "Clone a repository, install dependencies, run the test suite, and parse any error traces from failures."
-    success_criteria: List[str] = None
+    success_criteria: list[str] = None
     max_steps: int = 10
     timeout_seconds: int = 120
 

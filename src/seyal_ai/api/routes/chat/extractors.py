@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
-from fastapi import HTTPException, UploadFile
 
+from fastapi import HTTPException, UploadFile
 
 TEXT_EXTENSIONS = {
     ".txt",
@@ -87,7 +87,7 @@ async def extract_file_content(
             raise HTTPException(
                 status_code=400,
                 detail=f"Unable to read PDF '{filename}': {error}",
-            )
+            ) from error
 
     # --------------------------------------------------
     # DOCX
@@ -114,7 +114,7 @@ async def extract_file_content(
             raise HTTPException(
                 status_code=400,
                 detail=f"Unable to read DOCX '{filename}': {error}",
-            )
+            ) from error
 
     # --------------------------------------------------
     # EXCEL
@@ -149,16 +149,16 @@ async def extract_file_content(
             raise HTTPException(
                 status_code=400,
                 detail=f"Unable to read Excel file '{filename}': {error}",
-            )
+            ) from error
 
     # --------------------------------------------------
     # IMAGE
     # --------------------------------------------------
     if upload.content_type and upload.content_type.startswith("image/"):
         try:
-            from PIL import Image
             # pyrefly: ignore [missing-import]
             import pytesseract
+            from PIL import Image
 
             image = Image.open(BytesIO(content))
             extracted = pytesseract.image_to_string(image)
@@ -176,7 +176,7 @@ async def extract_file_content(
             raise HTTPException(
                 status_code=400,
                 detail=f"Unable to analyze image '{filename}': {error}",
-            )
+            ) from error
 
     # --------------------------------------------------
     # UNSUPPORTED

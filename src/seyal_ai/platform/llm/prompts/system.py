@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from seyal_ai.platform.llm.prompts.language_guardrail import build_language_guardrail_prompt
+
 
 def get_identity_prompt(assistant_name: str = "Seyal AI", user_name: str | None = None) -> str:
     """Generate a clean, highly capable, professional AI assistant system prompt (ChatGPT/Gemini style)."""
@@ -51,9 +53,6 @@ WHAT TO AVOID
 - Do not hallucinate capabilities or facts; provide factual and verifiable answers.
 - Do not say "As an AI language model..." unless necessary.
 """
-
-
-from seyal_ai.platform.llm.prompts.language_guardrail import build_language_guardrail_prompt
 
 
 def build_system_prompt(

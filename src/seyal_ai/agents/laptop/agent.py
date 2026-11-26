@@ -1,8 +1,12 @@
+"""Backward-compatibility forwarder for `seyal_ai.agents.laptop.agent`."""
+
+from __future__ import annotations
+
 import sys
+
 from seyal_ai.agents.computer_use.laptop import agent as _target
+from seyal_ai.agents.computer_use.laptop.agent import LaptopAgent, LaptopAgentClient
 
-for attr in dir(_target):
-    if not attr.startswith("__"):
-        globals()[attr] = getattr(_target, attr)
+sys.modules.setdefault("seyal_ai.agents.laptop.agent", _target)
 
-sys.modules[__name__] = _target
+__all__ = ["LaptopAgent", "LaptopAgentClient"]

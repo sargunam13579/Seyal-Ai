@@ -200,12 +200,13 @@ async def update_task_permission(
         raise HTTPException(status_code=404, detail=f"Task '{task_id}' not found")
 
     from seyal_ai.planning.task_types import TaskPermissionState
+    from seyal_ai.planning.types import PlanStatus
     if req.action.lower() == "grant":
-        setattr(plan, "permission_state", TaskPermissionState.GRANTED.value)
-        setattr(plan, "status", "in_progress")
+        plan.permission_state = TaskPermissionState.GRANTED.value
+        plan.status = PlanStatus.IN_PROGRESS
         return {"task_id": task_id, "status": "permission_granted"}
     else:
-        setattr(plan, "permission_state", TaskPermissionState.DENIED.value)
-        setattr(plan, "status", "cancelled")
+        plan.permission_state = TaskPermissionState.DENIED.value
+        plan.status = PlanStatus.CANCELLED
         return {"task_id": task_id, "status": "permission_denied"}
 

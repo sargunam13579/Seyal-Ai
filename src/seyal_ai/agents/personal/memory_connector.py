@@ -7,9 +7,7 @@ retrieving episodic and semantic memories, and updating memory stores with verif
 
 from __future__ import annotations
 
-from typing import Any
-
-import numpy as np
+from datetime import UTC, datetime
 
 from seyal_ai.agents.personal.models import MemoryRecord
 from seyal_ai.utils.logging import get_logger
@@ -51,7 +49,7 @@ class MemoryConnector:
         # For now, return empty list - to be implemented with actual memory store
         return []
 
-    def commit(self, fact: str, memory_type: str = "episodic", 
+    def commit(self, fact: str, memory_type: str = "episodic",
                confidence: float = 1.0, source_device: str = "laptop") -> MemoryRecord:
         """Commit a verified fact to permanent memory storage.
 
@@ -97,7 +95,7 @@ class MemoryConnector:
         memory.user_input = new_fact
         if confidence is not None:
             memory.confidence = confidence
-        memory.last_accessed = datetime.now(timezone.utc)
+        memory.last_accessed = datetime.now(UTC)
 
-        log.info(f"Memory updated: {memory_id}")
+        log.info("Memory updated: %s (replaced '%s')", memory_id, old_fact[:40])
         return memory

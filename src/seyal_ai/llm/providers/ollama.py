@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.llm.providers.ollama as _canonical_ollama
 
 sys.modules.setdefault("seyal_ai.llm.providers.ollama", _canonical_ollama)

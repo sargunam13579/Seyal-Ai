@@ -7,7 +7,6 @@ and browser navigation/interaction action primitives.
 
 from __future__ import annotations
 
-from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 

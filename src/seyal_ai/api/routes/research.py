@@ -7,13 +7,13 @@ Endpoints:
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from seyal_ai.agents.research.agent import AutonomousResearchAgent
 from seyal_ai.llm.router import ModelRouter
-from seyal_ai.utils.events import get_event_bus
 
 router = APIRouter(prefix="/api/research", tags=["research"])
 
@@ -57,7 +57,7 @@ async def execute_research(
             "topic": topic,
             "completed_at": time.time(),
         }
-        raise HTTPException(status_code=500, detail=f"Research failed: {exc}")
+        raise HTTPException(status_code=500, detail=f"Research failed: {exc}") from exc
 
     _task_store[task_id] = {
         "status": "completed",

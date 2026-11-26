@@ -22,10 +22,8 @@ from pydantic import ValidationError
 from seyal_ai.agents.terminal import (
     TerminalAgent,
     TerminalAgentSecurityClassifier,
-    TerminalClassification,
     TerminalRequest,
     TerminalResponse,
-    TerminalSubprocessExecutor,
 )
 from seyal_ai.platform.security.terminal_security import CommandSafetyStatus
 
@@ -159,10 +157,7 @@ class TestTerminalExecutionEngine:
     async def test_term03_timeout_kills_process_tree(self, agent: TerminalAgent):
         """Long-running sleep is killed when timeout triggers and returns status 'timeout'."""
         # 1-second timeout against a 10-second sleep
-        if platform.system() == "Windows":
-            cmd = "Start-Sleep -Seconds 10"
-        else:
-            cmd = "sleep 10"
+        cmd = "Start-Sleep -Seconds 10" if platform.system() == "Windows" else "sleep 10"
 
         req = TerminalRequest(command=cmd, timeout_seconds=1.0)
         resp = await agent.execute(req)

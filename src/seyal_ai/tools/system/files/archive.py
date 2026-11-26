@@ -108,7 +108,7 @@ class CompressFilesTool(BaseTool):
                 import tarfile
 
                 mode = "w:gz" if (archive_format == "gztar" or str(dest_path).endswith(".tar.gz")) else "w"
-                with tarfile.open(dest_path, mode) as tf:
+                with tarfile.open(str(dest_path), mode) as tf:  # type: ignore[call-overload]
                     for src in sources:
                         sp = _resolve_path(src)
                         if not sp.exists():

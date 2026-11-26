@@ -10,9 +10,11 @@ from .executor import ComputerActionExecutor
 from .geometry import (
     clamp_coordinates,
     enable_windows_dpi_awareness,
-    enable_windows_dpi_awareness as _enable_windows_dpi_awareness,
     get_screen_bounds,
     get_screen_geometry,
+)
+from .geometry import (
+    enable_windows_dpi_awareness as _enable_windows_dpi_awareness,
 )
 from .keyboard import (
     execute_clipboard_paste,
@@ -40,11 +42,7 @@ from .windows import (
     execute_window_minimize,
 )
 
-try:
-    import pyautogui
-    HAS_PYAUTOGUI = True
-except ImportError:
-    HAS_PYAUTOGUI = False
+HAS_PYAUTOGUI = importlib.util.find_spec("pyautogui") is not None
 
 HAS_PYWINAUTO = importlib.util.find_spec("pywinauto") is not None
 

@@ -3,25 +3,19 @@ Unit and Integration Tests for Supervisor Orchestrator, Planner, Router, and Fal
 """
 
 import asyncio
-import time
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from seyal_ai.agents.browser.models import BrowserResponse
-from seyal_ai.agents.computer_use.models import ComputerUseResponse
 from seyal_ai.agents.devices.models import DeviceResponse
-from seyal_ai.agents.supervisor.fallback import FallbackError, LLMFallbackHandler
-from seyal_ai.agents.supervisor.models import SubTask, SupervisorRequest, TaskPlan, TaskStatus
+from seyal_ai.agents.supervisor.fallback import LLMFallbackHandler
+from seyal_ai.agents.supervisor.models import SubTask, SupervisorRequest
 from seyal_ai.agents.supervisor.orchestrator import SupervisorOrchestrator
 from seyal_ai.agents.supervisor.planner import PlanningError, TaskPlanner
 from seyal_ai.agents.supervisor.router import DomainAgentRouter
 from seyal_ai.agents.terminal.models import TerminalResponse
 from seyal_ai.agents.vision.models import VisionResponse
-from seyal_ai.security.approval_token import (
-    ApprovalTokenManager,
-    ApprovalTokenPayload,
-    compute_target_hash,
-)
 from seyal_ai.security.nonce_store import SqliteNonceStore
 from seyal_ai.security.policy_engine import PolicyEngine
 

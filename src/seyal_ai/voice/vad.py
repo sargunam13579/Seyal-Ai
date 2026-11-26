@@ -75,7 +75,7 @@ class VoiceActivityDetector:
 
         self._sample_rate = sample_rate
         self._threshold = threshold
-        self._silence_threshold_ms = silence_threshold_ms  # User-provided floor threshold (ms)
+        self._silence_threshold_ms: float = float(silence_threshold_ms)  # User-provided floor threshold (ms)
         self._min_speech_ms = min_speech_ms
         self._energy_threshold = energy_threshold
         # Hysteresis: once speech begins, keep speech active down to soft whisper/consonant levels (~40 RMS)

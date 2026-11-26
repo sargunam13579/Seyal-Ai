@@ -14,54 +14,113 @@ Verifies:
 """
 
 from pathlib import Path
-import tempfile
-import pytest
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch
 
-# Canonical Platform Imports
-from seyal_ai.platform.memory import (
-    MemoryManager as CanonicalManager,
-    MemoryStorage as CanonicalStorage,
-    MemoryPrivacyFilter as CanonicalPrivacy,
-    ContextResolver as CanonicalResolver,
-    SemanticVectorStore as CanonicalVectorStore,
-    MemoryCategory as CanonicalCategory,
-    PrivacyLevel as CanonicalPrivacyLevel,
-    MemoryRecord as CanonicalRecord,
-    ContextState as CanonicalContextState,
-    compute_embedding as canonical_compute_embedding,
-    compute_embedding_with_model as canonical_compute_embedding_with_model,
-    compute_local_embedding as canonical_compute_local_embedding,
-    cosine_similarity as canonical_cosine_similarity,
-    are_embeddings_compatible as canonical_are_embeddings_compatible,
-    infer_embedding_model as canonical_infer_embedding_model,
+import pytest
+
+from seyal_ai.memory import (
+    ContextResolver as LegacyResolver,
 )
-from seyal_ai.platform.memory.vector_store import (
-    LOCAL_EMBEDDING_MODEL,
-    GEMINI_EMBEDDING_MODEL,
-    HISTORICAL_DIMENSION_TO_MODEL as canonical_historical_dim_to_model,
+from seyal_ai.memory import (
+    ContextState as LegacyContextState,
+)
+from seyal_ai.memory import (
+    MemoryCategory as LegacyCategory,
 )
 
 # Legacy Imports
 from seyal_ai.memory import (
     MemoryManager as LegacyManager,
-    MemoryStorage as LegacyStorage,
+)
+from seyal_ai.memory import (
     MemoryPrivacyFilter as LegacyPrivacy,
-    ContextResolver as LegacyResolver,
-    SemanticVectorStore as LegacyVectorStore,
-    MemoryCategory as LegacyCategory,
-    PrivacyLevel as LegacyPrivacyLevel,
+)
+from seyal_ai.memory import (
     MemoryRecord as LegacyRecord,
-    ContextState as LegacyContextState,
-    compute_embedding as legacy_compute_embedding,
-    compute_embedding_with_model as legacy_compute_embedding_with_model,
-    compute_local_embedding as legacy_compute_local_embedding,
-    cosine_similarity as legacy_cosine_similarity,
+)
+from seyal_ai.memory import (
+    MemoryStorage as LegacyStorage,
+)
+from seyal_ai.memory import (
+    PrivacyLevel as LegacyPrivacyLevel,
+)
+from seyal_ai.memory import (
+    SemanticVectorStore as LegacyVectorStore,
+)
+from seyal_ai.memory import (
     are_embeddings_compatible as legacy_are_embeddings_compatible,
+)
+from seyal_ai.memory import (
+    compute_embedding as legacy_compute_embedding,
+)
+from seyal_ai.memory import (
+    compute_embedding_with_model as legacy_compute_embedding_with_model,
+)
+from seyal_ai.memory import (
+    compute_local_embedding as legacy_compute_local_embedding,
+)
+from seyal_ai.memory import (
+    cosine_similarity as legacy_cosine_similarity,
+)
+from seyal_ai.memory import (
     infer_embedding_model as legacy_infer_embedding_model,
 )
 from seyal_ai.memory.vector_store import (
     HISTORICAL_DIMENSION_TO_MODEL as legacy_historical_dim_to_model,
+)
+from seyal_ai.platform.memory import (
+    ContextResolver as CanonicalResolver,
+)
+from seyal_ai.platform.memory import (
+    ContextState as CanonicalContextState,
+)
+from seyal_ai.platform.memory import (
+    MemoryCategory as CanonicalCategory,
+)
+
+# Canonical Platform Imports
+from seyal_ai.platform.memory import (
+    MemoryManager as CanonicalManager,
+)
+from seyal_ai.platform.memory import (
+    MemoryPrivacyFilter as CanonicalPrivacy,
+)
+from seyal_ai.platform.memory import (
+    MemoryRecord as CanonicalRecord,
+)
+from seyal_ai.platform.memory import (
+    MemoryStorage as CanonicalStorage,
+)
+from seyal_ai.platform.memory import (
+    PrivacyLevel as CanonicalPrivacyLevel,
+)
+from seyal_ai.platform.memory import (
+    SemanticVectorStore as CanonicalVectorStore,
+)
+from seyal_ai.platform.memory import (
+    are_embeddings_compatible as canonical_are_embeddings_compatible,
+)
+from seyal_ai.platform.memory import (
+    compute_embedding as canonical_compute_embedding,
+)
+from seyal_ai.platform.memory import (
+    compute_embedding_with_model as canonical_compute_embedding_with_model,
+)
+from seyal_ai.platform.memory import (
+    compute_local_embedding as canonical_compute_local_embedding,
+)
+from seyal_ai.platform.memory import (
+    cosine_similarity as canonical_cosine_similarity,
+)
+from seyal_ai.platform.memory import (
+    infer_embedding_model as canonical_infer_embedding_model,
+)
+from seyal_ai.platform.memory.vector_store import (
+    GEMINI_EMBEDDING_MODEL,
+    LOCAL_EMBEDDING_MODEL,
+)
+from seyal_ai.platform.memory.vector_store import (
+    HISTORICAL_DIMENSION_TO_MODEL as canonical_historical_dim_to_model,
 )
 
 

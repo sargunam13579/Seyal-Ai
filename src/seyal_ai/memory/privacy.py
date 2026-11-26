@@ -8,6 +8,7 @@ Forwarded to canonical implementation at:
 from __future__ import annotations
 
 import sys
+
 import seyal_ai.platform.memory.privacy as _canonical_privacy
 
 sys.modules.setdefault("seyal_ai.memory.privacy", _canonical_privacy)

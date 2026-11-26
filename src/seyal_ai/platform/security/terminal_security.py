@@ -93,8 +93,8 @@ _HIGH_RISK_COMMAND_PATTERNS = [
     (r"\bnet\s+(?:user|localgroup|stop|start)\b", "Account or service management"),
     (r"\bStop-Service\b", "Service termination"),
     (r"\bRestart-Computer\b|\bStop-Computer\b|\bshutdown\b", "System shutdown/restart"),
-    # Execution policy & arbitrary script invocation
-    (r"Set-ExecutionPolicy", "Execution policy change"),
+    # Execution policy & arbitrary script invocation (allow temporary -Scope Process)
+    (r"Set-ExecutionPolicy(?!\s+.*-Scope\s+Process\b)", "Execution policy change"),
     (r"powershell\s+.*-(?:EncodedCommand|enc)\b", "Encoded PowerShell execution"),
     (
         r"(?:curl|iwr|Invoke-WebRequest|wget).*\|\s*(?:iex|Invoke-Expression|bash|sh|cmd)",
@@ -121,6 +121,10 @@ _SAFE_COMMAND_PREFIXES = {
     "git branch",
     "git show",
     "git --version",
+    "pytest",
+    "ruff check",
+    "mypy",
+    "pyright",
     "python --version",
     "python -V",
     "python -c",

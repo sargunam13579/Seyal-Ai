@@ -3,7 +3,9 @@
 Canonical location: `seyal_ai.platform.security.terminal_security`.
 """
 from __future__ import annotations
+
 import sys
+
 from seyal_ai.platform.security import terminal_security as _canonical_module
 from seyal_ai.platform.security.terminal_security import (
     CommandAnalysisResult,

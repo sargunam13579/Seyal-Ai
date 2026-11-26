@@ -45,6 +45,9 @@ models/
 *.bin
 
 # Android
+android/.gradle/
+android/build/
+android/app/build/
 android_companion/build/
 android_companion/.gradle/
 *.apk

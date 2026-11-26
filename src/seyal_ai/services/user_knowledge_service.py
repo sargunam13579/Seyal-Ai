@@ -14,7 +14,7 @@ import os
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ HUB_DIR = Path(os.environ.get("SEYAL_AI_HOME", Path.home() / ".seyal_ai"))
 HUB_FILE = HUB_DIR / "user_knowledge_hub.json"
 
 
-def _get_default_hub() -> Dict[str, Any]:
+def _get_default_hub() -> dict[str, Any]:
     return {
         "user_knowledge": {},
         "one_time_reminders": [],
@@ -43,11 +43,11 @@ class UserKnowledgeService:
         except Exception as e:
             logger.error("Failed to initialize user knowledge hub file: %s", e)
 
-    def _load(self) -> Dict[str, Any]:
+    def _load(self) -> dict[str, Any]:
         try:
             if not self.file_path.exists():
                 return _get_default_hub()
-            with open(self.file_path, "r", encoding="utf-8") as f:
+            with open(self.file_path, encoding="utf-8") as f:
                 data = json.load(f)
                 if not isinstance(data, dict):
                     return _get_default_hub()
@@ -59,7 +59,7 @@ class UserKnowledgeService:
             logger.error("Error reading user knowledge hub: %s", e)
             return _get_default_hub()
 
-    def _save(self, data: Dict[str, Any]) -> bool:
+    def _save(self, data: dict[str, Any]) -> bool:
         try:
             temp_path = self.file_path.with_suffix(".tmp")
             with open(temp_path, "w", encoding="utf-8") as f:
@@ -73,18 +73,18 @@ class UserKnowledgeService:
     # -------------------------------------------------------------
     # 1. User Knowledge Vault (Key-Values)
     # -------------------------------------------------------------
-    def get_user_knowledge(self) -> Dict[str, str]:
+    def get_user_knowledge(self) -> dict[str, str]:
         data = self._load()
         return data.get("user_knowledge", {})
 
-    def set_user_knowledge_item(self, key: str, value: str) -> Dict[str, str]:
+    def set_user_knowledge_item(self, key: str, value: str) -> dict[str, str]:
         data = self._load()
         cleaned_key = key.strip()
         data["user_knowledge"][cleaned_key] = value.strip()
         self._save(data)
         return data["user_knowledge"]
 
-    def delete_user_knowledge_item(self, key: str) -> Dict[str, str]:
+    def delete_user_knowledge_item(self, key: str) -> dict[str, str]:
         data = self._load()
         cleaned_key = key.strip()
         if cleaned_key in data["user_knowledge"]:
@@ -95,16 +95,16 @@ class UserKnowledgeService:
     # -------------------------------------------------------------
     # 2. One-Time Reminders (Auto-cleared on completion)
     # -------------------------------------------------------------
-    def get_reminders(self) -> List[Dict[str, Any]]:
+    def get_reminders(self) -> list[dict[str, Any]]:
         data = self._load()
         return data.get("one_time_reminders", [])
 
     def add_reminder(
         self,
         title: str,
-        target_time: Optional[str] = None,
+        target_time: str | None = None,
         notes: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         data = self._load()
         reminder_id = f"rem_{int(time.time())}_{uuid.uuid4().hex[:6]}"
         reminder = {
@@ -134,7 +134,7 @@ class UserKnowledgeService:
     # -------------------------------------------------------------
     # 3. Standing Rules & Watchers (Never removed, active toggled)
     # -------------------------------------------------------------
-    def get_standing_rules(self) -> Dict[str, Dict[str, Any]]:
+    def get_standing_rules(self) -> dict[str, dict[str, Any]]:
         data = self._load()
         return data.get("standing_rules", {})
 
@@ -145,7 +145,7 @@ class UserKnowledgeService:
         description: str = "",
         trigger_type: str = "custom",
         active: bool = True,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         data = self._load()
         rule = {
             "id": rule_id,
@@ -159,7 +159,7 @@ class UserKnowledgeService:
         self._save(data)
         return rule
 
-    def toggle_standing_rule(self, rule_id: str, active: Optional[bool] = None) -> Optional[Dict[str, Any]]:
+    def toggle_standing_rule(self, rule_id: str, active: bool | None = None) -> dict[str, Any] | None:
         data = self._load()
         if rule_id not in data["standing_rules"]:
             return None
@@ -181,10 +181,10 @@ class UserKnowledgeService:
     # -------------------------------------------------------------
     # Full Hub Payload & Reset
     # -------------------------------------------------------------
-    def get_full_hub(self) -> Dict[str, Any]:
+    def get_full_hub(self) -> dict[str, Any]:
         return self._load()
 
-    def save_hub(self, data: Dict[str, Any]) -> bool:
+    def save_hub(self, data: dict[str, Any]) -> bool:
         """Save full hub payload."""
         return self._save(data)
 

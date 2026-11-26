@@ -21,14 +21,6 @@ from sqlalchemy import text
 
 from seyal_ai.core.config import get_settings
 from seyal_ai.database.engine import get_session
-from seyal_ai.database.models import (
-    AuditLog,
-    Conversation,
-    Message,
-    Session,
-    ToolCall,
-    ToolResult,
-)
 from seyal_ai.services.user_knowledge_service import user_knowledge_service
 from seyal_ai.utils.logging import get_logger
 
@@ -135,17 +127,16 @@ async def clean_storage(req: CleanStorageRequest) -> dict[str, Any]:
         freed = _delete_files_in_dir(audio_dir, ["*.wav", "*.mp3", "*.ogg"])
         freed_mb += freed
 
-    if target in ("logs", "all"):
+    if target in ("logs", "all") and logs_dir.exists():
         # Truncate logs larger than 50KB to preserve headers while reclaiming space
-        if logs_dir.exists():
-            for log_file in logs_dir.glob("*.log"):
-                try:
-                    if log_file.stat().st_size > 50 * 1024:
-                        freed_mb += round((log_file.stat().st_size - 20 * 1024) / (1024 * 1024), 2)
-                        lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-                        truncated = "\n".join(lines[-200:])  # Keep last 200 lines
-                        log_file.write_text(f"[LOG ROTATED & TRUNCATED]\n{truncated}", encoding="utf-8")
-                except OSError:
+        for log_file in logs_dir.glob("*.log"):
+            try:
+                if log_file.stat().st_size > 50 * 1024:
+                    freed_mb += round((log_file.stat().st_size - 20 * 1024) / (1024 * 1024), 2)
+                    lines = log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                    truncated = "\n".join(lines[-200:])  # Keep last 200 lines
+                    log_file.write_text(f"[LOG ROTATED & TRUNCATED]\n{truncated}", encoding="utf-8")
+            except OSError:
                     pass
 
     if target in ("vacuum", "all"):

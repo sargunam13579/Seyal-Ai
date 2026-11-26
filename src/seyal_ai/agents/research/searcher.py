@@ -27,14 +27,14 @@ class ResearchSearcher:
             try:
                 res = await self._search_tool.execute(query=query)
                 if res.success:
-                    url = res.metadata.get("url") or f"https://duckduckgo.com/?q={query}"
-                    title = res.metadata.get("title") or query
+                    url = str(res.data.get("url") or f"https://duckduckgo.com/?q={query}")
+                    title = str(res.data.get("title") or query)
                     if url not in seen_urls:
                         seen_urls.add(url)
                         sources.append({
                             "title": title,
                             "url": url,
-                            "snippet": res.message,
+                            "snippet": res.output,
                             "query": query,
                         })
             except Exception as e:

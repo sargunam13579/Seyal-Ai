@@ -15,44 +15,38 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
-# 1. Import from canonical platform location
-from seyal_ai.platform.database.engine import (
-    close_engine as close_canonical,
-    get_session as get_session_canonical,
-    init_engine as init_canonical,
-)
-from seyal_ai.platform.database.models import (
-    AuditLog as AuditLogCanonical,
-    Base as BaseCanonical,
-    Conversation as ConversationCanonical,
-    Device as DeviceCanonical,
-    Message as MessageCanonical,
-    Session as SessionCanonical,
-    SyncOutbox as SyncOutboxCanonical,
-    User as UserCanonical,
-)
-from seyal_ai.platform.database.repositories.conversation import (
-    ConversationRepository as ConvRepoCanonical,
-)
-from seyal_ai.platform.database.sync import (
-    DatabaseSyncManager as SyncMgrCanonical,
-    sync_manager as sync_inst_canonical,
-)
-
 # 2. Import from legacy forwarder location
 from seyal_ai.database.engine import (
     close_engine as close_legacy,
+)
+from seyal_ai.database.engine import (
     get_session as get_session_legacy,
+)
+from seyal_ai.database.engine import (
     init_engine as init_legacy,
 )
 from seyal_ai.database.models import (
     AuditLog as AuditLogLegacy,
+)
+from seyal_ai.database.models import (
     Base as BaseLegacy,
+)
+from seyal_ai.database.models import (
     Conversation as ConversationLegacy,
+)
+from seyal_ai.database.models import (
     Device as DeviceLegacy,
+)
+from seyal_ai.database.models import (
     Message as MessageLegacy,
+)
+from seyal_ai.database.models import (
     Session as SessionLegacy,
+)
+from seyal_ai.database.models import (
     SyncOutbox as SyncOutboxLegacy,
+)
+from seyal_ai.database.models import (
     User as UserLegacy,
 )
 from seyal_ai.database.repositories.conversation import (
@@ -60,7 +54,53 @@ from seyal_ai.database.repositories.conversation import (
 )
 from seyal_ai.database.sync import (
     DatabaseSyncManager as SyncMgrLegacy,
+)
+from seyal_ai.database.sync import (
     sync_manager as sync_inst_legacy,
+)
+
+# 1. Import from canonical platform location
+from seyal_ai.platform.database.engine import (
+    close_engine as close_canonical,
+)
+from seyal_ai.platform.database.engine import (
+    get_session as get_session_canonical,
+)
+from seyal_ai.platform.database.engine import (
+    init_engine as init_canonical,
+)
+from seyal_ai.platform.database.models import (
+    AuditLog as AuditLogCanonical,
+)
+from seyal_ai.platform.database.models import (
+    Base as BaseCanonical,
+)
+from seyal_ai.platform.database.models import (
+    Conversation as ConversationCanonical,
+)
+from seyal_ai.platform.database.models import (
+    Device as DeviceCanonical,
+)
+from seyal_ai.platform.database.models import (
+    Message as MessageCanonical,
+)
+from seyal_ai.platform.database.models import (
+    Session as SessionCanonical,
+)
+from seyal_ai.platform.database.models import (
+    SyncOutbox as SyncOutboxCanonical,
+)
+from seyal_ai.platform.database.models import (
+    User as UserCanonical,
+)
+from seyal_ai.platform.database.repositories.conversation import (
+    ConversationRepository as ConvRepoCanonical,
+)
+from seyal_ai.platform.database.sync import (
+    DatabaseSyncManager as SyncMgrCanonical,
+)
+from seyal_ai.platform.database.sync import (
+    sync_manager as sync_inst_canonical,
 )
 
 

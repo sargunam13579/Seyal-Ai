@@ -13,9 +13,10 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from seyal_ai.api.schemas import ChatResetResponse, ChatResponse
+
 from .extractors import TEXT_EXTENSIONS, extract_file_content
-from .persistence import _persist_chat_turn
 from .handlers import chat, reset_chat
+from .persistence import _persist_chat_turn
 from .stream import chat_stream
 
 router = APIRouter(tags=["chat"])
