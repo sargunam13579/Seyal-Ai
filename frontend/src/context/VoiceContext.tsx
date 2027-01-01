@@ -10,6 +10,8 @@ import {
   DEFAULT_NEURAL_VOICES,
 } from './voice/types';
 import { useVoiceWebSocket } from './voice/useVoiceWebSocket';
+import { useGeminiLiveVoice, type LiveToolEvent } from './voice/useGeminiLiveVoice';
+import { SILENT_VISEME, synthesizeCadenceViseme } from './voice/viseme';
 import { useAudioPlayback } from './voice/useAudioPlayback';
 import { useAudioRecorder } from './voice/useAudioRecorder';
 import { api } from '../services/api';
@@ -135,6 +137,17 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   });
   const autoListenRef = useRef<boolean>(autoListen);
+  const [selectedAudioInputId, setSelectedAudioInputIdState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('seyal_audio_input_id') || '';
+    } catch {
+      return '';
+    }
+  });
+  const selectedAudioInputIdRef = useRef<string>(selectedAudioInputId);
+  useEffect(() => {
+    selectedAudioInputIdRef.current = selectedAudioInputId;
+  }, [selectedAudioInputId]);
 
   const recognitionRef = useRef<any>(null);
   const isRecognitionActiveRef = useRef<boolean>(false);
@@ -170,6 +183,21 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const isProcessingRef = useRef<boolean>(false);
   const lastProcessedTranscriptRef = useRef<{ text: string; time: number }>({ text: '', time: 0 });
   const startContinuousListeningRef = useRef<() => void>(() => {});
+  const liveToolListenersRef = useRef<Set<(ev: LiveToolEvent) => void>>(new Set());
+  const combinedSpeakingRef = useRef<boolean>(false);
+  const [liveVoiceEnabled, setLiveVoiceEnabledState] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem('seyal_live_voice_enabled');
+      return stored === null ? true : stored === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const liveVoiceEnabledRef = useRef<boolean>(liveVoiceEnabled);
+  const fallbackToOfflineRef = useRef<boolean>(false);
+  const [activeVoiceEngine, setActiveVoiceEngine] = useState<'gemini_live' | 'classic_offline'>(
+    liveVoiceEnabled ? 'gemini_live' : 'classic_offline'
+  );
 
   useEffect(() => {
     selectedVoiceNameRef.current = selectedVoiceName;
@@ -202,6 +230,13 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     bargeInListenersRef.current.add(handler);
     return () => {
       bargeInListenersRef.current.delete(handler);
+    };
+  }, []);
+
+  const registerLiveToolEventHandler = useCallback((handler: (ev: LiveToolEvent) => void) => {
+    liveToolListenersRef.current.add(handler);
+    return () => {
+      liveToolListenersRef.current.delete(handler);
     };
   }, []);
 
@@ -419,16 +454,146 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     startContinuousListeningRef,
   });
 
+  // Hook 2b: Gemini Live Real-Time Bidirectional Voice Engine (16kHz in -> 24kHz out)
+  const geminiLive = useGeminiLiveVoice({
+    recognitionLangRef,
+    bargeInEnabledRef,
+    selectedVoiceNameRef,
+    onSpeakingStateChange: (speaking) => {
+      combinedSpeakingRef.current = speaking || playback.isSpeakingRef.current;
+      if (speaking) {
+        setVoiceState('speaking');
+      } else {
+        setVoiceState((prev) =>
+          prev === 'speaking' ? (voiceModeEnabledRef.current ? 'listening' : 'idle') : prev
+        );
+      }
+    },
+    onConnectedMode: (mode) => {
+      // Only open Chromium's WebAudio mic if backend couldn't open native Python sounddevice
+      if (mode === 'browser' && voiceModeEnabledRef.current && !isMutedRef.current) {
+        audioRecorder.startAudioVADRecorder();
+      } else if (mode === 'native') {
+        audioRecorder.stopAudioVADRecorder();
+        isRecognitionActiveRef.current = true;
+        setVoiceState((prev) => (prev === 'speaking' || prev === 'processing' ? prev : 'listening'));
+      }
+    },
+    onInputTranscript: (text) => {
+      setIsUserSpeaking(false);
+      setTranscript(text);
+    },
+    onOutputTranscript: () => {
+      // Pure Voice-Only mode: never display agent text bubbles
+    },
+    onToolEvent: (ev) => {
+      liveToolListenersRef.current.forEach((fn) => {
+        try {
+          fn(ev);
+        } catch (err) {
+          console.error('[LIVE TOOL EVENT HANDLER ERROR]', err);
+        }
+      });
+    },
+    onFallbackToOffline: (reason) => {
+      console.warn('[GEMINI LIVE] Falling back to offline Faster-Whisper + WinRT pipeline:', reason);
+      fallbackToOfflineRef.current = true;
+      setActiveVoiceEngine('classic_offline');
+      if (voiceModeEnabledRef.current && !isMutedRef.current) {
+        audioRecorder.startAudioVADRecorder();
+        voiceWs.connectWebSocket();
+      }
+    },
+  });
+
+  useEffect(() => {
+    combinedSpeakingRef.current = playback.isSpeakingRef.current || geminiLive.isLiveSpeakingRef.current;
+  });
+
+  const unifiedSendPcmChunk = useCallback(
+    (pcm16: Int16Array) => {
+      if (geminiLive.liveWsRef.current && geminiLive.liveWsRef.current.readyState === WebSocket.OPEN) {
+        geminiLive.sendPcmChunk(pcm16);
+      } else {
+        voiceWs.sendPcmChunk(pcm16);
+      }
+    },
+    [geminiLive, voiceWs]
+  );
+
+  const unifiedConnectWebSocket = useCallback(() => {
+    if (liveVoiceEnabledRef.current && !fallbackToOfflineRef.current) {
+      setActiveVoiceEngine('gemini_live');
+      void geminiLive.connectLive();
+    } else {
+      setActiveVoiceEngine('classic_offline');
+      voiceWs.connectWebSocket();
+    }
+  }, [geminiLive, voiceWs]);
+
+  const cancelAllSpeech = useCallback(
+    (reason = 'manual') => {
+      geminiLive.sendInterrupt();
+      playback.cancelCurrentSpeech(reason);
+      combinedSpeakingRef.current = false;
+    },
+    [geminiLive, playback]
+  );
+
+  const stopAllSpeaking = useCallback(() => {
+    cancelAllSpeech('stop_request');
+  }, [cancelAllSpeech]);
+
+  // Real-time lip-sync viseme reader (never lip-syncs to user mic input!)
+  const getLiveViseme = useCallback(() => {
+    if (geminiLive.isLiveSpeakingRef.current) {
+      return geminiLive.getLiveViseme();
+    }
+    if (playback.isSpeakingRef.current) {
+      return synthesizeCadenceViseme(performance.now() / 1000);
+    }
+    return SILENT_VISEME;
+  }, [geminiLive, playback.isSpeakingRef]);
+
+  const setLiveVoiceEnabled = useCallback(
+    (enabled: boolean) => {
+      liveVoiceEnabledRef.current = enabled;
+      setLiveVoiceEnabledState(enabled);
+      fallbackToOfflineRef.current = false;
+      try {
+        localStorage.setItem('seyal_live_voice_enabled', String(enabled));
+      } catch {
+        // ignore
+      }
+      if (enabled) {
+        voiceWs.closeWebSocket(true);
+        setActiveVoiceEngine('gemini_live');
+        if (voiceModeEnabledRef.current) {
+          void geminiLive.connectLive();
+        }
+      } else {
+        geminiLive.disconnectLive();
+        setActiveVoiceEngine('classic_offline');
+        if (voiceModeEnabledRef.current) {
+          voiceWs.connectWebSocket();
+        }
+      }
+    },
+    [geminiLive, voiceWs]
+  );
+
   // Hook 3: Audio Recorder (Web Audio VAD & linear PCM downsampling)
   const audioRecorder = useAudioRecorder({
     recognitionLangRef,
     bargeInEnabledRef,
-    isSpeakingRef: playback.isSpeakingRef,
+    isSpeakingRef: combinedSpeakingRef,
     isProcessingRef,
     lastSpeechEndTimeRef: playback.lastSpeechEndTimeRef,
     voiceWsRef: voiceWs.voiceWsRef,
-    sendPcmChunk: voiceWs.sendPcmChunk,
-    connectWebSocket: voiceWs.connectWebSocket,
+    isLiveStreamOpenRef: geminiLive.liveWsRef,
+    selectedDeviceIdRef: selectedAudioInputIdRef,
+    sendPcmChunk: unifiedSendPcmChunk,
+    connectWebSocket: unifiedConnectWebSocket,
     onSpeechDetected: () => {
       setIsUserSpeaking(true);
     },
@@ -450,6 +615,36 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setInterimTranscript,
   });
 
+  const getMicLevel = useCallback(() => {
+    if (isMutedRef.current) return 0;
+    if (geminiLive.isLiveConnected && geminiLive.audioModeRef.current === 'native') {
+      return geminiLive.getNativeMicLevel();
+    }
+    return audioRecorder.micLevelRef.current || 0;
+  }, [audioRecorder.micLevelRef, geminiLive]);
+
+  const setSelectedAudioInputId = useCallback(
+    (deviceId: string) => {
+      const cleaned = (deviceId || '').trim();
+      selectedAudioInputIdRef.current = cleaned;
+      setSelectedAudioInputIdState(cleaned);
+      try {
+        localStorage.setItem('seyal_audio_input_id', cleaned);
+      } catch {
+        // ignore
+      }
+      if (voiceModeEnabledRef.current && !isMutedRef.current) {
+        audioRecorder.stopAudioVADRecorder();
+        setTimeout(() => {
+          if (voiceModeEnabledRef.current && !isMutedRef.current) {
+            audioRecorder.startAudioVADRecorder();
+          }
+        }, 120);
+      }
+    },
+    [audioRecorder]
+  );
+
   const setRecognitionLang = useCallback(
     (lang: string) => {
       recognitionLangRef.current = lang;
@@ -458,6 +653,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         localStorage.setItem('seyal_recognition_lang', lang);
       }
       voiceWs.sendConfig(lang, bargeInEnabledRef.current);
+      geminiLive.sendConfig(lang, bargeInEnabledRef.current);
       if (recognitionRef.current && isRecognitionActiveRef.current) {
         try {
           recognitionRef.current.abort();
@@ -479,6 +675,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // ignore
       }
       voiceWs.sendConfig(recognitionLangRef.current || 'auto', enabled);
+      geminiLive.sendConfig(recognitionLangRef.current || 'auto', enabled);
     },
     [voiceWs]
   );
@@ -538,13 +735,23 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     isProcessingRef.current = false;
 
-    // 1. Start Hardware Microphone AudioContext VAD + Realtime Backend WebSocket
-    audioRecorder.startAudioVADRecorder();
-
-    // 2. In Electron, skip Chromium webkitSpeechRecognition (no Google Speech API key compiled in;
-    //    it always fires network/service-not-allowed errors). Hardware Mic + /api/voice/ws handles STT.
+    // 1. Prefer Direct Native Python Audio (sounddevice) for Gemini Live so Chromium
+    //    autoplay/getUserMedia bugs can NEVER mute the mic. Only open browser mic if
+    //    backend falls back to 'browser' mode or offline Faster-Whisper engine.
     const isElectronRuntime =
       typeof window !== 'undefined' && Boolean((window as any).electronAPI);
+    const useGeminiLiveNow = liveVoiceEnabledRef.current && !fallbackToOfflineRef.current;
+
+    if (useGeminiLiveNow) {
+      setActiveVoiceEngine('gemini_live');
+      isRecognitionActiveRef.current = true;
+      setVoiceState((prev) => (prev === 'speaking' || prev === 'processing' ? prev : 'listening'));
+      geminiLive.sendMute(false);
+      void geminiLive.connectLive();
+      return;
+    }
+
+    audioRecorder.startAudioVADRecorder();
 
     const SpeechRecognition =
       !isElectronRuntime && typeof window !== 'undefined'
@@ -785,14 +992,16 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     audioRecorder.stopAudioVADRecorder();
     voiceWs.closeWebSocket(true);
+    geminiLive.disconnectLive();
     isRecognitionActiveRef.current = false;
     setVoiceState((prev) => (prev === 'listening' ? 'idle' : prev));
-  }, [audioRecorder, voiceWs]);
+  }, [audioRecorder, geminiLive, voiceWs]);
 
   const toggleMute = useCallback(() => {
     const next = !isMutedRef.current;
     isMutedRef.current = next;
     setIsMutedState(next);
+    geminiLive.sendMute(next);
     try {
       localStorage.setItem('seyal_mic_muted', String(next));
     } catch {}
@@ -801,7 +1010,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } else if (autoListenRef.current && startContinuousListeningRef.current) {
       startContinuousListeningRef.current();
     }
-  }, [stopListening]);
+  }, [geminiLive, stopListening]);
 
   const setIsMuted = useCallback(
     (muted: boolean) => {
@@ -976,8 +1185,8 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         speakInstant: playback.speakInstant,
         speakAssistantResponse: playback.speakAssistantResponse,
         preloadAssistantAudio: playback.preloadAssistantAudio,
-        cancelCurrentSpeech: playback.cancelCurrentSpeech,
-        stopSpeaking: playback.stopSpeaking,
+        cancelCurrentSpeech: cancelAllSpeech,
+        stopSpeaking: stopAllSpeaking,
         isSpeechPaused: playback.isSpeechPaused,
         pauseSpeech: playback.pauseSpeech,
         resumeSpeech: playback.resumeSpeech,
@@ -988,6 +1197,21 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         registerTranscriptHandler,
         registerBargeInHandler,
         setProcessing,
+        liveVoiceEnabled,
+        setLiveVoiceEnabled,
+        activeVoiceEngine:
+          liveVoiceEnabled && !fallbackToOfflineRef.current
+            ? geminiLive.isLiveConnected
+              ? 'gemini_live'
+              : activeVoiceEngine
+            : 'classic_offline',
+        liveModelName: geminiLive.liveModel,
+        sendLiveTextTurn: geminiLive.sendTextTurn,
+        getLiveViseme,
+        getMicLevel,
+        selectedAudioInputId,
+        setSelectedAudioInputId,
+        registerLiveToolEventHandler,
       }}
     >
       {children}

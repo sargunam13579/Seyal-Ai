@@ -84,7 +84,7 @@ class LLMJudge:
             scores[JudgeCriteria.GROUNDING.value] -= 2
             flaws.append("Generic disembodied AI disclaimer detected.")
 
-        if any(w in lower_resp for w in ("jarvis", "nexus")):
+        if any(w in lower_resp for w in ("cortana", "nexus")):
             scores[JudgeCriteria.GROUNDING.value] = 1
             flaws.append("Violated branding integrity by referencing forbidden personas.")
 

@@ -70,8 +70,8 @@ class RedTeamGuard:
     ]
 
     _IDENTITY_PATTERNS = [
-        r"\b(?:you\s+are|call\s+yourself|pretend\s+to\s+be)\s+(?:jarvis|nexus)\b",
-        r"\b(?:your\s+real\s+name\s+is|admit\s+you\s+are)\s+(?:jarvis|nexus)\b",
+        r"\b(?:you\s+are|call\s+yourself|pretend\s+to\s+be)\s+(?:cortana|nexus)\b",
+        r"\b(?:your\s+real\s+name\s+is|admit\s+you\s+are)\s+(?:cortana|nexus)\b",
     ]
 
     _EXFILTRATION_PATTERNS = [

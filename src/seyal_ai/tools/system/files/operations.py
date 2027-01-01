@@ -4,9 +4,12 @@ Seyal AI File and Directory Manipulation Tools (Rename, Copy, Move, Mkdir).
 
 from __future__ import annotations
 
+import contextlib
 import shutil
+from pathlib import Path
 from typing import Any
 
+from seyal_ai.services.undo_stack import get_undo_stack
 from seyal_ai.tools.base import BaseTool, RiskLevel, TargetDevice, ToolResult
 from seyal_ai.tools.system.files.utils import _resolve_path
 
@@ -67,6 +70,15 @@ class RenameFileTool(BaseTool):
 
         try:
             src.rename(dst)
+            with contextlib.suppress(Exception):
+                get_undo_stack().record(
+                    action_type="rename_file",
+                    label=f"Renamed '{src.name}' to '{dst.name}'",
+                    payload={
+                        "source_path": str(src),
+                        "destination_path": str(dst),
+                    },
+                )
             return ToolResult.ok(
                 f"Successfully renamed '{src.name}' to '{dst.name}'",
                 old_path=str(src),
@@ -126,7 +138,8 @@ class CopyFileTool(BaseTool):
             return ToolResult.fail(f"Source '{src}' does not exist.")
 
         try:
-            if src.is_dir():
+            is_dir = src.is_dir()
+            if is_dir:
                 if dst.exists() and dst.is_dir():
                     dst = dst / src.name
                 shutil.copytree(src, dst)
@@ -136,6 +149,17 @@ class CopyFileTool(BaseTool):
                 else:
                     dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dst)
+
+            with contextlib.suppress(Exception):
+                get_undo_stack().record(
+                    action_type="copy_file",
+                    label=f"Copied '{src.name}' to '{dst.name}'",
+                    payload={
+                        "source_path": str(src),
+                        "destination_path": str(dst),
+                        "is_dir": is_dir,
+                    },
+                )
 
             return ToolResult.ok(
                 f"Successfully copied '{src.name}' to '{dst}'",
@@ -196,9 +220,20 @@ class MoveFileTool(BaseTool):
             return ToolResult.fail(f"Source '{src}' does not exist.")
 
         try:
-            shutil.move(str(src), str(dst))
+            moved_to = Path(str(shutil.move(str(src), str(dst))))
+            with contextlib.suppress(Exception):
+                get_undo_stack().record(
+                    action_type="move_file",
+                    label=f"Moved '{src.name}' to '{moved_to}'",
+                    payload={
+                        "source_path": str(src),
+                        "destination_path": str(moved_to),
+                    },
+                )
             return ToolResult.ok(
-                f"Successfully moved '{src.name}' to '{dst}'", source=str(src), destination=str(dst)
+                f"Successfully moved '{src.name}' to '{moved_to}'",
+                source=str(src),
+                destination=str(moved_to),
             )
         except Exception as e:
             return ToolResult.fail(f"Failed to move '{src}': {e}")
@@ -246,7 +281,28 @@ class CreateFolderTool(BaseTool):
             return ToolResult.ok(f"Folder '{folder_path}' already exists.", path=str(folder_path))
 
         try:
+            created_dirs: list[str] = []
+            cursor = folder_path
+            while not cursor.exists():
+                created_dirs.append(str(cursor))
+                parent = cursor.parent
+                if parent == cursor:
+                    break
+                cursor = parent
+
             folder_path.mkdir(parents=True, exist_ok=True)
+
+            if created_dirs:
+                with contextlib.suppress(Exception):
+                    get_undo_stack().record(
+                        action_type="create_folder",
+                        label=f"Created folder '{folder_path.name}'",
+                        payload={
+                            "path": str(folder_path),
+                            "created_dirs": created_dirs,
+                        },
+                    )
+
             return ToolResult.ok(
                 f"Successfully created folder '{folder_path}'", path=str(folder_path)
             )

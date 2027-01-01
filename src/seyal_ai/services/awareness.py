@@ -48,6 +48,7 @@ class LaptopAwarenessService:
         AWARENESS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         self._ram_cache: dict[str, Any] | None = None
         self._ram_cache_time: float = 0.0
+        self._last_net_io: tuple[float, int] | None = None
 
     def get_installed_apps(self) -> list[dict[str, Any]]:
         """
@@ -384,6 +385,29 @@ class LaptopAwarenessService:
         battery = psutil.sensors_battery()
         running = self.get_running_apps()
         open_windows = self.get_open_windows()
+
+        disk_percent = 0.0
+        try:
+            sys_drive = os.environ.get("SYSTEMDRIVE", "C:") + "\\"
+            disk_percent = round(psutil.disk_usage(sys_drive).percent, 1)
+        except Exception:
+            disk_percent = 0.0
+
+        network_kbps = 0.0
+        try:
+            net = psutil.net_io_counters()
+            if net is not None:
+                now_mono = time.monotonic()
+                total_bytes = int(net.bytes_sent + net.bytes_recv)
+                if self._last_net_io is not None:
+                    prev_ts, prev_bytes = self._last_net_io
+                    dt = now_mono - prev_ts
+                    if dt > 0.05:
+                        network_kbps = round(max(0.0, (total_bytes - prev_bytes) / dt / 1024.0), 1)
+                self._last_net_io = (now_mono, total_bytes)
+        except Exception:
+            network_kbps = 0.0
+
         elapsed_ms = round((time.time() - t0) * 1000, 1)
 
         return {
@@ -403,6 +427,12 @@ class LaptopAwarenessService:
                     "total_gb": round(mem.total / (1024 ** 3), 1),
                     "available_gb": round(mem.available / (1024 ** 3), 1),
                     "used_percent": mem.percent,
+                },
+                "disk": {
+                    "used_percent": disk_percent,
+                },
+                "network": {
+                    "kbps": network_kbps,
                 },
                 "battery": {
                     "percent": battery.percent if battery else 100,

@@ -62,6 +62,8 @@ export const useAgentExecution = ({
     toggleMute,
     autoVoiceResponse = true,
     bargeInEnabled = true,
+    activeVoiceEngine,
+    sendLiveTextTurn,
   } = useVoice();
 
   const autoVoiceResponseRef = useRef<boolean>(autoVoiceResponse);
@@ -301,6 +303,23 @@ export const useAgentExecution = ({
 
       setInputMessage('');
       setShowAddMenu(false);
+
+      // Gemini Live Fast-Path: when Live audio engine is connected, send typed commands directly
+      // into the live bidirectional session (zero STT/TTS hop -> sub-second voice + tool execution).
+      if (
+        !fromVoice &&
+        activeVoiceEngine === 'gemini_live' &&
+        typeof sendLiveTextTurn === 'function' &&
+        sendLiveTextTurn(goal)
+      ) {
+        addActivity?.({
+          type: 'chat',
+          title: 'Live Voice Command',
+          detail: goal.slice(0, 90),
+          status: 'info',
+        });
+        return;
+      }
 
       const userMsg: MessageItem = {
         id: 'user-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),

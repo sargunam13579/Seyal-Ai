@@ -1,3 +1,5 @@
+export type { VisemeFrame } from './viseme';
+
 export type VoiceStateType = 'idle' | 'listening' | 'processing' | 'speaking';
 export type VoiceStyleType = 'auto' | 'tamil_indian' | 'english';
 
@@ -72,6 +74,24 @@ export interface VoiceContextType {
   registerTranscriptHandler: (handler: (text: string) => void) => () => void;
   registerBargeInHandler: (handler: () => void) => () => void;
   setProcessing: (processing: boolean) => void;
+  liveVoiceEnabled?: boolean;
+  setLiveVoiceEnabled?: (enabled: boolean) => void;
+  activeVoiceEngine?: 'gemini_live' | 'classic_offline';
+  liveModelName?: string | null;
+  sendLiveTextTurn?: (text: string) => boolean;
+  getLiveViseme?: () => { level: number; openness: number; width: number };
+  getMicLevel?: () => number;
+  selectedAudioInputId?: string;
+  setSelectedAudioInputId?: (deviceId: string) => void;
+  registerLiveToolEventHandler?: (
+    handler: (ev: {
+      phase: 'start' | 'done';
+      name: string;
+      args?: Record<string, unknown>;
+      output?: string;
+      success?: boolean;
+    }) => void
+  ) => () => void;
 }
 
 export const LOCAL_STORAGE_VOICE_KEY = 'seyal_preferred_voice_name';

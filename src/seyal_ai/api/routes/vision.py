@@ -201,7 +201,7 @@ async def get_screen_logs(limit: int = Query(default=50, ge=1, le=200)) -> list[
 
 
 # ---------------------------------------------------------------------------
-# Camera Vision Studio (JARVIS Live Camera)
+# Camera Vision Studio (Seyal AI Live Camera)
 # ---------------------------------------------------------------------------
 
 

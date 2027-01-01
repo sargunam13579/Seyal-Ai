@@ -24,11 +24,13 @@ from seyal_ai.api.routes import (
     awareness_api,
     browser,
     chat,
+    clap,
     computer_use,
     creative,
     devices,
     documents,
     health,
+    hud_overlay,
     identity,
     laptop,
     life_os,
@@ -39,13 +41,16 @@ from seyal_ai.api.routes import (
     permissions_api,
     personal,
     personalization,
+    plugins,
     proactive,
     profile,
+    remote,
     research,
     safety_api,
     settings_api,
     system_maintenance,
     tasks,
+    undo,
     user_hub,
     vision,
     voice,
@@ -133,10 +138,34 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception as mcp_err:
         log.warning("MCP manager initialization notice: %s", mcp_err)
 
+    # Hot-load built-in and user single-file plugins into Brain's live ToolRegistry
+    from seyal_ai.services.plugin_loader import get_plugin_manager
+
+    plugin_mgr = get_plugin_manager(
+        user_dir=settings.resolved_data_dir / "plugins",
+        state_path=settings.resolved_data_dir / "plugins_state.json",
+        registry=getattr(brain, "_registry", None),
+    )
+    try:
+        plug_res = plugin_mgr.reload_plugins()
+        log.info(
+            "Hot-drop plugins ready — %d/%d loaded (%d tool(s))",
+            plug_res["loaded_plugins"],
+            plug_res["total_plugins"],
+            len(plug_res["registered_tools"]),
+        )
+    except Exception as plug_err:
+        log.warning("Plugin loader initialization notice: %s", plug_err)
+
     # Subscribe notification dispatcher to EventBus task lifecycle alerts
     from seyal_ai.notifications.dispatcher import subscribe_notification_events
 
     unsubscribe_notifications = subscribe_notification_events(data_dir=settings.resolved_data_dir)
+
+    # Bind opt-in Clap-to-Launch config directory ONLY (STRICTLY never auto-starts!)
+    from seyal_ai.services.clap_daemon import get_clap_daemon
+
+    get_clap_daemon(data_dir=settings.resolved_data_dir)
 
     # Start proactive worker daemon (due reminders, low battery, scheduled routines)
     from seyal_ai.services.proactive_daemon import get_proactive_daemon
@@ -158,6 +187,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # --- SHUTDOWN ---
     log.info("Shutting down Seyal AI API...")
+    try:
+        from seyal_ai.services.clap_daemon import get_clap_daemon
+
+        get_clap_daemon().stop()
+    except Exception as clap_stop_err:
+        log.warning("Clap daemon shutdown notice: %s", clap_stop_err)
+    try:
+        from seyal_ai.services.phone_remote import get_phone_remote_server
+
+        await get_phone_remote_server().stop()
+    except Exception as rem_stop_err:
+        log.warning("Phone remote shutdown notice: %s", rem_stop_err)
     try:
         await proactive_daemon.stop()
     except Exception as pro_stop_err:
@@ -227,6 +268,7 @@ def create_app(settings: SeyalAiSettings | None = None) -> FastAPI:
     protected = [Depends(require_api_access)]
 
     app.include_router(health.router, prefix=prefix)
+    app.include_router(hud_overlay.router, prefix=prefix, dependencies=protected)
     app.include_router(auth.router, prefix=prefix)
     app.include_router(profile.router, prefix=prefix)
     app.include_router(pairing_api.router, prefix=prefix)
@@ -244,6 +286,9 @@ def create_app(settings: SeyalAiSettings | None = None) -> FastAPI:
     app.include_router(devices.router, prefix=prefix, dependencies=protected)
     app.include_router(android.router, prefix=prefix, dependencies=protected)
     app.include_router(tasks.router, prefix=prefix, dependencies=protected)
+    app.include_router(undo.router, prefix=prefix, dependencies=protected)
+    app.include_router(clap.router, prefix=prefix, dependencies=protected)
+    app.include_router(plugins.router, prefix=prefix, dependencies=protected)
     app.include_router(permissions_api.router, prefix=prefix, dependencies=protected)
     app.include_router(accessibility_api.router, prefix=prefix, dependencies=protected)
     app.include_router(computer_use.router, prefix=prefix, dependencies=protected)
@@ -254,6 +299,7 @@ def create_app(settings: SeyalAiSettings | None = None) -> FastAPI:
     app.include_router(notifications.router, prefix=prefix, dependencies=protected)
     app.include_router(personalization.router, prefix=prefix, dependencies=protected)
     app.include_router(proactive.router, prefix=prefix, dependencies=protected)
+    app.include_router(remote.router, prefix=prefix, dependencies=protected)
     app.include_router(safety_api.router, prefix=prefix, dependencies=protected)
     app.include_router(settings_api.router, prefix=prefix, dependencies=protected)
     app.include_router(life_os.router, prefix=prefix, dependencies=protected)

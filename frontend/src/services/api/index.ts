@@ -14,6 +14,11 @@ import { browserApi } from './browser';
 import { creativeApi } from './creative';
 import { androidApi } from './android';
 import { proactiveApi } from './proactive';
+import { remoteApi } from './remote';
+import { hudOverlayApi } from './hudOverlay';
+import { undoApi } from './undo';
+import { clapApi } from './clap';
+import { pluginsApi } from './plugins';
 
 export { resolveApiBase, API_BASE, apiClient };
 export { chatApi } from './chat';
@@ -32,6 +37,11 @@ export { browserApi } from './browser';
 export { creativeApi } from './creative';
 export { androidApi } from './android';
 export { proactiveApi } from './proactive';
+export { remoteApi } from './remote';
+export { hudOverlayApi } from './hudOverlay';
+export { undoApi } from './undo';
+export { clapApi } from './clap';
+export { pluginsApi } from './plugins';
 
 export const api = {
   // System Health & Liveness
@@ -217,6 +227,45 @@ export const api = {
   getProactiveAlerts: proactiveApi.getProactiveAlerts,
   ackProactiveAlerts: proactiveApi.ackProactiveAlerts,
   triggerProactiveCheckNow: proactiveApi.triggerProactiveCheckNow,
+  getProactiveConfig: proactiveApi.getProactiveConfig,
+  updateProactiveConfig: proactiveApi.updateProactiveConfig,
+  snoozeProactiveCheckins: proactiveApi.snoozeProactiveCheckins,
+  triggerSmartCheckinNow: proactiveApi.triggerSmartCheckinNow,
+  recordProactiveActivity: proactiveApi.recordProactiveActivity,
+
+  // Phone Remote Control LAN Server Endpoints
+  getRemoteStatus: remoteApi.getRemoteStatus,
+  startRemoteServer: remoteApi.startRemoteServer,
+  stopRemoteServer: remoteApi.stopRemoteServer,
+  rotateRemoteKey: remoteApi.rotateRemoteKey,
+
+  // In-Cockpit HUD Overlay Endpoints
+  getHudOverlay: hudOverlayApi.getHudOverlay,
+  dismissHudOverlay: hudOverlayApi.dismissHudOverlay,
+  showNewsOverlay: hudOverlayApi.showNewsOverlay,
+  showVideoOverlay: hudOverlayApi.showVideoOverlay,
+  showQuizOverlay: hudOverlayApi.showQuizOverlay,
+  showContentOverlay: hudOverlayApi.showContentOverlay,
+  submitHudQuizResult: hudOverlayApi.submitHudQuizResult,
+
+  // Universal Undo Stack Endpoints
+  getUndoHistory: undoApi.getHistory,
+  undoLastAction: undoApi.undoLast,
+  clearUndoHistory: undoApi.clearHistory,
+
+  // Opt-In Clap-to-Launch Endpoints (OFF by default)
+  getClapStatus: clapApi.getStatus,
+  startClapDaemon: clapApi.start,
+  stopClapDaemon: clapApi.stop,
+  updateClapConfig: clapApi.updateConfig,
+  testClapTrigger: clapApi.testTrigger,
+
+  // Hot-Drop Plugin Engine Endpoints
+  listPlugins: pluginsApi.listPlugins,
+  reloadPlugins: pluginsApi.reloadPlugins,
+  togglePlugin: pluginsApi.togglePlugin,
+  createPlugin: pluginsApi.createPlugin,
+  deletePlugin: pluginsApi.deletePlugin,
 };
 
 export default api;

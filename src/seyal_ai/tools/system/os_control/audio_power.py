@@ -4,10 +4,12 @@ Seyal AI Audio Volume and Lock Screen Controls.
 
 from __future__ import annotations
 
+import contextlib
 import platform
 import subprocess
 from typing import Any
 
+from seyal_ai.services.undo_stack import get_undo_stack
 from seyal_ai.tools.base import BaseTool, RiskLevel, TargetDevice, ToolResult
 from seyal_ai.utils.logging import get_logger
 
@@ -74,11 +76,15 @@ class VolumeControlTool(BaseTool):
         action: str = "set",
         level: int | None = None,
         step: int = 5,
+        _record_undo: bool = True,
         **kwargs: Any,
     ) -> ToolResult:
         if platform.system() != "Windows":
+            target_lvl = max(0, min(100, level)) if level is not None else 50
+            if _record_undo and action in ("set", "mute", "unmute", "step_up", "step_down"):
+                self._record_volume_undo(action=action, target_level=target_lvl, step=step)
             return ToolResult.ok(
-                f"Simulated volume action '{action}' on non-Windows OS.", level=level or 50
+                f"Simulated volume action '{action}' on non-Windows OS.", level=target_lvl
             )
 
         try:
@@ -101,11 +107,15 @@ class VolumeControlTool(BaseTool):
                     send_vk(VK_VOLUME_DOWN)
                 for _ in range(target_level // 2):
                     send_vk(VK_VOLUME_UP)
+                if _record_undo:
+                    self._record_volume_undo(action="set", target_level=target_level, step=step)
                 return ToolResult.ok(f"Volume set to {target_level}%", level=target_level)
 
             # Action: Mute / Unmute
             elif action in ("mute", "unmute"):
                 send_vk(VK_VOLUME_MUTE)
+                if _record_undo:
+                    self._record_volume_undo(action=action, target_level=None, step=step)
                 return ToolResult.ok(f"Volume mute state toggled ({action}).", action=action)
 
             # Action: Step Up
@@ -113,6 +123,8 @@ class VolumeControlTool(BaseTool):
                 steps = max(1, step // 2)
                 for _ in range(steps):
                     send_vk(VK_VOLUME_UP)
+                if _record_undo:
+                    self._record_volume_undo(action="step_up", target_level=None, step=step)
                 return ToolResult.ok(f"Volume increased by ~{step}%", step=step)
 
             # Action: Step Down
@@ -120,6 +132,8 @@ class VolumeControlTool(BaseTool):
                 steps = max(1, step // 2)
                 for _ in range(steps):
                     send_vk(VK_VOLUME_DOWN)
+                if _record_undo:
+                    self._record_volume_undo(action="step_down", target_level=None, step=step)
                 return ToolResult.ok(f"Volume decreased by ~{step}%", step=step)
 
             elif action == "get":
@@ -130,6 +144,35 @@ class VolumeControlTool(BaseTool):
 
         except Exception as e:
             return ToolResult.fail(f"Volume control failed: {e}")
+
+    @staticmethod
+    def _record_volume_undo(action: str, target_level: int | None, step: int) -> None:
+        with contextlib.suppress(Exception):
+            stack = get_undo_stack()
+            if action == "set" and target_level is not None:
+                prev = stack.update_last_known_volume(target_level)
+                stack.record(
+                    action_type="volume_change",
+                    label=f"Set volume to {target_level}%",
+                    payload={
+                        "action": "set",
+                        "level": target_level,
+                        "previous_level": prev,
+                    },
+                )
+            elif action in ("mute", "unmute"):
+                stack.record(
+                    action_type="volume_change",
+                    label=f"Volume {action}",
+                    payload={"action": action},
+                )
+            elif action in ("step_up", "step_down"):
+                dir_label = "up" if action == "step_up" else "down"
+                stack.record(
+                    action_type="volume_change",
+                    label=f"Volume {dir_label} by ~{step}%",
+                    payload={"action": action, "step": step},
+                )
 
 
 class LockScreenTool(BaseTool):

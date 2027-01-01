@@ -164,21 +164,22 @@ export const Header: React.FC = () => {
   const assistantName = identity?.assistant_name || 'Seyal AI';
 
   return (
-    <header className="glass-panel rounded-none border-t-0 border-x-0 border-b border-cyan-500/20 px-5 py-2.5 flex items-center justify-between z-30 sticky top-0 bg-slate-950/85 backdrop-blur-xl">
+    <header className="rounded-none border-t-0 border-x-0 border-b border-cyan-500/25 px-5 py-2 flex items-center justify-between z-30 sticky top-0 bg-[#00060a]/95 backdrop-blur-xl shadow-[0_4px_24px_rgba(0,0,0,0.55)]">
 
       {/* LEFT — Brand + Assistant Name + AI Model */}
       <div className="flex items-center gap-3 shrink-0">
-        <h1 className="font-display font-black text-2xl tracking-wider text-white leading-none">
-          Seyal <span className="text-cyan-400">AI</span>
-        </h1>
-        <span className="text-slate-600 font-mono text-sm">|</span>
-        <span className="font-tech text-sm tracking-wider text-cyan-300 font-semibold uppercase">
-          {assistantName} CORE
-        </span>
+        <div className="flex flex-col leading-none">
+          <h1 className="font-display font-black text-xl tracking-[0.18em] text-cyan-50 uppercase leading-none">
+            Seyal <span className="text-cyan-400">AI</span>
+          </h1>
+          <span className="mt-0.5 font-mono text-[8px] tracking-[0.22em] text-cyan-400/70 uppercase">
+            {assistantName} · Personal AI OS
+          </span>
+        </div>
         {health?.llm_providers?.length ? (
-          <span className="hidden sm:inline-flex items-center gap-1 text-xs font-tech text-emerald-400 font-semibold uppercase">
+          <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[2px] border border-emerald-500/35 bg-emerald-950/35 text-[10px] font-mono text-emerald-300 uppercase tracking-wider">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            {health.llm_providers.join(', ').toUpperCase()} ACTIVE
+            {health.llm_providers.join(', ').toUpperCase()} LIVE
           </span>
         ) : null}
       </div>

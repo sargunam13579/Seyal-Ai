@@ -101,7 +101,7 @@ function drawHudOverlays(
     }
   }
 
-  // Draw YOLO bounding boxes with JARVIS corner brackets (Cyan Neon)
+  // Draw YOLO bounding boxes with Seyal AI tactical corner brackets (Cyan Neon)
   const objects: DetectedObjectItem[] = result.objects || [];
   for (const obj of objects) {
     const [x1, y1, x2, y2] = obj.bbox;
@@ -631,7 +631,7 @@ export const CameraVisionView: React.FC = () => {
                     Camera Standby
                   </div>
                   <p className="text-xs text-slate-400 max-w-sm mx-auto">
-                    Start your webcam for live JARVIS object tracking &amp; QR scanning, or upload
+                    Start your webcam for live Seyal AI object tracking &amp; QR scanning, or upload
                     any image to analyze.
                   </p>
                 </div>

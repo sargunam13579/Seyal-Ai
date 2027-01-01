@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mic, MicOff, Activity, AlertCircle } from 'lucide-react';
 
 interface MicrophoneTesterCardProps {
@@ -6,6 +6,8 @@ interface MicrophoneTesterCardProps {
   micVolume: number;
   micDeviceLabel?: string | null;
   micError?: string | null;
+  selectedDeviceId?: string;
+  onSelectDevice?: (deviceId: string) => void;
   toggleMicTest: () => void;
 }
 
@@ -14,8 +16,42 @@ export const MicrophoneTesterCard: React.FC<MicrophoneTesterCardProps> = ({
   micVolume,
   micDeviceLabel,
   micError,
+  selectedDeviceId = '',
+  onSelectDevice,
   toggleMicTest,
 }) => {
+  const [devices, setDevices] = useState<Array<{ deviceId: string; label: string }>>([]);
+
+  useEffect(() => {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.enumerateDevices !== 'function'
+    ) {
+      return;
+    }
+    let active = true;
+    const loadDevices = async () => {
+      try {
+        const list = await navigator.mediaDevices.enumerateDevices();
+        if (!active) return;
+        const inputs = list
+          .filter((d) => d.kind === 'audioinput')
+          .map((d, idx) => ({
+            deviceId: d.deviceId,
+            label: d.label || `Microphone ${idx + 1}`,
+          }));
+        setDevices(inputs);
+      } catch {
+        // ignore if device enumeration is unavailable
+      }
+    };
+    void loadDevices();
+    return () => {
+      active = false;
+    };
+  }, [isMicTesting]);
+
   return (
     <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800/80 space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -54,6 +90,27 @@ export const MicrophoneTesterCard: React.FC<MicrophoneTesterCardProps> = ({
           )}
         </button>
       </div>
+
+      {devices.length > 0 && onSelectDevice && (
+        <div className="flex items-center gap-2.5 text-[11px]">
+          <label htmlFor="seyal-mic-select" className="text-slate-400 shrink-0">
+            Input Device:
+          </label>
+          <select
+            id="seyal-mic-select"
+            value={selectedDeviceId}
+            onChange={(e) => onSelectDevice(e.target.value)}
+            className="flex-1 min-w-0 bg-slate-950/90 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500/60"
+          >
+            <option value="">System Default Microphone</option>
+            {devices.map((d) => (
+              <option key={d.deviceId} value={d.deviceId}>
+                {d.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {micError && (
         <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-950/50 border border-rose-500/40 text-[11px] text-rose-300">

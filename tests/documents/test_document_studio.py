@@ -101,7 +101,7 @@ async def test_word_excel_pptx_pdf_real_roundtrips(tmp_path: Path) -> None:
 
     # 3. PowerPoint (.pptx)
     pptx_res = engine.create_powerpoint_pptx(
-        "JARVIS Deck",
+        "Seyal AI Deck",
         slides=[{"title": "Architecture", "bullets": ["FastAPI", "React HUD"], "notes": "Demo speaker note"}],
         subtitle="Seyal AI",
         filename="deck.pptx",
@@ -109,7 +109,7 @@ async def test_word_excel_pptx_pdf_real_roundtrips(tmp_path: Path) -> None:
     assert pptx_res.success is True
     read_pptx = await engine.read_document(file_path=pptx_res.file_path)
     assert read_pptx.success is True
-    assert "JARVIS Deck" in read_pptx.text
+    assert "Seyal AI Deck" in read_pptx.text
     assert "React HUD" in read_pptx.text
     assert "Demo speaker note" in read_pptx.text
 

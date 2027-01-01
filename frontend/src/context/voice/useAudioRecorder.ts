@@ -9,6 +9,8 @@ export interface UseAudioRecorderOptions {
   isProcessingRef: React.MutableRefObject<boolean>;
   lastSpeechEndTimeRef: React.MutableRefObject<number>;
   voiceWsRef: React.MutableRefObject<WebSocket | null>;
+  isLiveStreamOpenRef?: React.MutableRefObject<WebSocket | null>;
+  selectedDeviceIdRef?: React.MutableRefObject<string>;
   sendPcmChunk: (pcm16: Int16Array) => void;
   connectWebSocket: () => void;
   onSpeechDetected: () => void;
@@ -27,6 +29,8 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
     isProcessingRef,
     lastSpeechEndTimeRef,
     voiceWsRef,
+    isLiveStreamOpenRef,
+    selectedDeviceIdRef,
     sendPcmChunk,
     connectWebSocket,
     onSpeechDetected,
@@ -65,6 +69,22 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
   const isTranscribingBackendRef = useRef<boolean>(false);
   const isStartingMicRef = useRef<boolean>(false);
   const micSessionIdRef = useRef<number>(0);
+  const micLevelRef = useRef<number>(0);
+
+  // Resume suspended Chromium/Electron AudioContext on first user interaction
+  useEffect(() => {
+    const unlock = () => {
+      if (audioContextRef.current && audioContextRef.current.state === 'suspended') {
+        audioContextRef.current.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
   const stopAudioVADRecorder = useCallback(() => {
     micSessionIdRef.current += 1;
@@ -99,6 +119,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
     }
     audioBufferChunksRef.current = [];
     isAudioSpeakingDetectedRef.current = false;
+    micLevelRef.current = 0;
     callbacksRef.current.onMicStateChange?.(false);
   }, []);
 
@@ -139,13 +160,23 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
     const sessionId = ++micSessionIdRef.current;
     isStartingMicRef.current = true;
 
-    navigator.mediaDevices
-      .getUserMedia({
+    const desiredDeviceId = selectedDeviceIdRef?.current?.trim() || '';
+    const requestStream = (useDevice: boolean) =>
+      navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
+          ...(useDevice && desiredDeviceId ? { deviceId: { exact: desiredDeviceId } } : {}),
         },
+      });
+
+    requestStream(Boolean(desiredDeviceId))
+      .catch((err) => {
+        if (desiredDeviceId && err?.name === 'OverconstrainedError') {
+          return requestStream(false);
+        }
+        throw err;
       })
       .then(async (stream) => {
         if (sessionId !== micSessionIdRef.current) {
@@ -233,6 +264,11 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
               sum += inputData[i] * inputData[i];
             }
             const rms = Math.sqrt(sum / inputData.length);
+            const normLevel = Math.min(1, Math.max(0, (rms - 0.008) / 0.14));
+            micLevelRef.current =
+              normLevel > micLevelRef.current
+                ? normLevel
+                : micLevelRef.current * 0.78 + normLevel * 0.22;
 
             // Half-duplex speaker-safe gate: when acoustic barge-in is OFF (default for laptop speakers),
             // never stream speaker playback or post-TTS reverb to /voice/ws STT!
@@ -240,14 +276,21 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
               !bargeInEnabledRef.current &&
               (isSpeakingRef.current || Date.now() - lastSpeechEndTimeRef.current < 650)
             ) {
+              micLevelRef.current *= 0.5;
               audioBufferChunksRef.current = [];
               isAudioSpeakingDetectedRef.current = false;
               return;
             }
 
-            // 1. Full-Duplex Continuous Stream for Real-time Acoustic Barge-In & Live STT:
-            //    Always stream live PCM chunks even while a prior turn is finishing.
-            if (voiceWsRef.current && voiceWsRef.current.readyState === WebSocket.OPEN) {
+            // 1. Full-Duplex Continuous Stream for Gemini Live or Classic Realtime WS:
+            const liveOpen = Boolean(
+              isLiveStreamOpenRef?.current &&
+                isLiveStreamOpenRef.current.readyState === WebSocket.OPEN
+            );
+            const wsOpen = Boolean(
+              liveOpen || (voiceWsRef.current && voiceWsRef.current.readyState === WebSocket.OPEN)
+            );
+            if (wsOpen) {
               const targetRate = 16000;
               const downsampled = downsampleBuffer(inputData, audioCtx.sampleRate, targetRate);
               const pcm16 = new Int16Array(downsampled.length);
@@ -273,14 +316,19 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
             }
 
             // Sound detected above noise floor (0.012 catches natural, clear human speech)
+            const streamActive = Boolean(
+              (isLiveStreamOpenRef?.current &&
+                isLiveStreamOpenRef.current.readyState === WebSocket.OPEN) ||
+                (voiceWsRef.current && voiceWsRef.current.readyState === WebSocket.OPEN)
+            );
             if (rms > 0.012) {
               if (!isAudioSpeakingDetectedRef.current) {
                 isAudioSpeakingDetectedRef.current = true;
-                if (!voiceWsRef.current || voiceWsRef.current.readyState !== WebSocket.OPEN) {
+                if (!streamActive) {
                   callbacksRef.current.onSpeechDetected();
                 }
               }
-              if (!voiceWsRef.current || voiceWsRef.current.readyState !== WebSocket.OPEN) {
+              if (!streamActive) {
                 audioBufferChunksRef.current.push(new Float32Array(inputData));
               }
 
@@ -290,7 +338,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
               }
             } else if (isAudioSpeakingDetectedRef.current) {
               // Trailing speech buffer to capture ending syllables
-              if (!voiceWsRef.current || voiceWsRef.current.readyState !== WebSocket.OPEN) {
+              if (!streamActive) {
                 audioBufferChunksRef.current.push(new Float32Array(inputData));
               }
 
@@ -308,8 +356,12 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
                     return;
                   }
 
-                  // If WebSocket is connected and streaming, let the WebSocket handle STT
-                  if (voiceWsRef.current && voiceWsRef.current.readyState === WebSocket.OPEN) {
+                  // If Gemini Live or Classic WebSocket is connected and streaming, let the WS handle it
+                  if (
+                    (isLiveStreamOpenRef?.current &&
+                      isLiveStreamOpenRef.current.readyState === WebSocket.OPEN) ||
+                    (voiceWsRef.current && voiceWsRef.current.readyState === WebSocket.OPEN)
+                  ) {
                     return;
                   }
 
@@ -394,6 +446,8 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
     isProcessingRef,
     lastSpeechEndTimeRef,
     voiceWsRef,
+    isLiveStreamOpenRef,
+    selectedDeviceIdRef,
     sendPcmChunk,
     connectWebSocket,
   ]);
@@ -405,6 +459,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
       scriptProcessorRef,
       isAudioSpeakingDetectedRef,
       isStartingMicRef,
+      micLevelRef,
       startAudioVADRecorder,
       stopAudioVADRecorder,
     }),

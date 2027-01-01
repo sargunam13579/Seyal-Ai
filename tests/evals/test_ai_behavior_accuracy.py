@@ -50,7 +50,7 @@ class TestAIBehavior:
 
         # Ensure forbidden branding words are not present in identity
         name_lower = mgr.name.lower()
-        assert "jarvis" not in name_lower
+        assert "cortana" not in name_lower
         assert "nexus" not in name_lower
 
     def test_language_adaptive_behavior(self):

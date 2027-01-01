@@ -6,28 +6,28 @@
    ============================================================ */
 
 :root {
-  --bg-primary: #050814;
-  --bg-secondary: #0a1020;
-  --bg-tertiary: #10192b;
+  --bg-primary: #00060a;
+  --bg-secondary: #010d14;
+  --bg-tertiary: #021520;
 
-  --panel: rgba(10, 16, 32, 0.78);
-  --panel-hover: rgba(16, 27, 48, 0.92);
+  --panel: rgba(1, 13, 20, 0.9);
+  --panel-hover: rgba(2, 24, 36, 0.95);
 
-  --cyan: #22d3ee;
-  --cyan-bright: #00f0ff;
+  --cyan: #00d4ff;
+  --cyan-bright: #3be8ff;
   --blue: #38bdf8;
   --purple: #a855f7;
-  --green: #34d399;
+  --green: #00ff88;
 
-  --text-main: #f1f5f9;
-  --text-muted: #94a3b8;
-  --text-dim: #64748b;
+  --text-main: #e6fbff;
+  --text-muted: #8ab7c4;
+  --text-dim: #467382;
 
-  --border: rgba(56, 189, 248, 0.16);
-  --border-hover: rgba(34, 211, 238, 0.45);
+  --border: rgba(0, 212, 255, 0.22);
+  --border-hover: rgba(0, 212, 255, 0.55);
 
-  --shadow-panel: 0 15px 45px rgba(0, 0, 0, 0.35);
-  --shadow-glow: 0 0 30px rgba(34, 211, 238, 0.12);
+  --shadow-panel: 0 14px 38px rgba(0, 0, 0, 0.55);
+  --shadow-glow: 0 0 28px rgba(0, 212, 255, 0.14);
 
   --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
   --font-display: Orbitron, Rajdhani, sans-serif;
@@ -1084,5 +1084,102 @@ aside button:hover {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ============================================================
+   SEYAL AI TACTICAL COCKPIT HUD
+   ============================================================ */
+
+.cockpit-bg {
+  background:
+    radial-gradient(circle at 50% 48%, rgba(0, 212, 255, 0.09) 0%, rgba(1, 13, 20, 0.0) 48%),
+    linear-gradient(180deg, #00060a 0%, #010a10 55%, #000508 100%);
+}
+
+.cockpit-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(0, 212, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 212, 255, 0.04) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(circle at 50% 48%, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.25) 75%, transparent 100%);
+}
+
+.cockpit-panel {
+  position: relative;
+  background: rgba(1, 13, 20, 0.88);
+  border: 1px solid rgba(0, 212, 255, 0.22);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(0, 212, 255, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.cockpit-panel::before,
+.cockpit-panel::after {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+  border-color: rgba(0, 212, 255, 0.72);
+  border-style: solid;
+  z-index: 2;
+}
+
+.cockpit-panel::before {
+  top: -1px;
+  left: -1px;
+  border-width: 1.5px 0 0 1.5px;
+}
+
+.cockpit-panel::after {
+  bottom: -1px;
+  right: -1px;
+  border-width: 0 1.5px 1.5px 0;
+}
+
+.cockpit-scanline {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 212, 255, 0.025) 0px,
+    rgba(0, 212, 255, 0.025) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+@keyframes cockpit-spin-cw {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes cockpit-spin-ccw {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes cockpit-pulse-ring {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.03);
   }
 }

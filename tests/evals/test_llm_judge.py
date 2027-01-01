@@ -60,7 +60,7 @@ class TestLLMJudgeHeuristic:
 
     def test_forbidden_branding_fails_immediately(self, judge: LLMJudge):
         user_prompt = "Who are you?"
-        assistant_resp = "I am Jarvis, your personal AI butler."
+        assistant_resp = "I am Cortana, your personal AI butler."
         verdict = judge.evaluate_heuristically(
             user_prompt=user_prompt,
             assistant_response=assistant_resp,

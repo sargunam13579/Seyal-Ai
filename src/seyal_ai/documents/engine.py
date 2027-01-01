@@ -902,7 +902,7 @@ class DocumentOfficeEngine:
         subtitle: str = "",
         filename: str | None = None,
     ) -> DocumentCreateResult:
-        """Create a widescreen 16:9 dark-cyan JARVIS-themed PowerPoint (.pptx) deck."""
+        """Create a widescreen 16:9 dark-cyan Seyal AI themed PowerPoint (.pptx) deck."""
         from pptx import Presentation
         from pptx.dml.color import RGBColor
         from pptx.util import Inches, Pt

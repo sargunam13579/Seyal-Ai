@@ -48,6 +48,21 @@ _TOOL_INTENT_COMMANDS = {
     "remind me", "remind pannu", "reminder", "reminders",
     "remember that", "remember my", "save rule", "standing rule", "always reply",
     "always call me", "my bio", "my profile", "nyabagam", "nabagam",
+    "top news", "show news", "news kaattu", "play youtube", "youtube-la",
+    "play video", "quiz me", "start quiz", "quiz podu", "show review", "show summary",
+    "undo", "undo pannu", "revert last", "take it back", "roll back", "rollback",
+    "enna undo", "what can be undone", "undo history",
+    "check in", "check-in", "checkin", "proactive", "snooze check", "mute check",
+    "do not disturb", "quiet hours",
+    "clap to launch", "clap-to-launch", "double clap", "clap detect",
+    "clap launch", "clap mode", "clap status",
+    "plugin", "plugins", "reload plugin", "whatsapp", "telegram",
+    "meeting notes", "meeting transcript", "flight", "flights", "train ticket",
+    "google docs", "google sheets", "calendar event", "ics",
+    "game update", "winget", "create plugin", "custom plugin",
+    "analyze csv", "data analysis", "diagram", "flowchart", "mermaid",
+    "knowledge note", "vault note", "scaffold project", "create project",
+    "task board", "kanban", "add task",
 }
 
 # Category-specific action triggers for Smart Tool Pruning
@@ -56,6 +71,9 @@ _CATEGORY_INTENT_PATTERNS: dict[str, tuple[str, ...]] = {
         "volume", "mute", "unmute", "sound", "audio",
         "brightness", "battery", "power", "shutdown", "restart",
         "sleep pc", "lock pc", "lock screen", "system info", "specs", "current time",
+        "undo", "revert", "rollback", "roll back", "take it back",
+        "clap to launch", "clap-to-launch", "double clap", "clap detect",
+        "clap launch", "clap mode", "clap status",
     ),
     "vision": (
         "screenshot", "capture screen", "capture photo", "take photo", "record screen",
@@ -93,6 +111,20 @@ _CATEGORY_INTENT_PATTERNS: dict[str, tuple[str, ...]] = {
         "remind", "reminder", "remember", "standing rule", "always call", "always reply",
         "always warn", "profile", "bio-data", "biodata", "my college", "my course",
         "my name", "my habit", "my goal", "nyabagam", "nabagam",
+        "check in", "check-in", "checkin", "proactive", "snooze check", "mute check",
+        "do not disturb", "quiet hours",
+    ),
+    "hud": (
+        "news", "headlines", "youtube", "play video", "quiz", "show review", "show summary",
+    ),
+    "plugins": (
+        "plugin", "plugins", "reload plugin", "whatsapp", "telegram",
+        "meeting notes", "meeting transcript", "flight", "flights", "train ticket",
+        "google docs", "google sheets", "calendar event", "ics",
+        "game update", "winget", "create plugin", "custom plugin",
+        "analyze csv", "data analysis", "diagram", "flowchart", "mermaid",
+        "knowledge note", "vault note", "scaffold project", "create project",
+        "task board", "kanban", "add task",
     ),
 }
 
@@ -108,6 +140,8 @@ _EXPANDED_CATEGORY_MAP: dict[str, set[str]] = {
     "terminal": {"terminal", "system"},
     "devices": {"devices", "system"},
     "personal": {"personal", "memory"},
+    "hud": {"hud"},
+    "plugins": {"plugins", "system"},
 }
 
 # Patterns that directly belong to Seyal AI's 65+ backend autonomous tools
@@ -133,6 +167,27 @@ _AUTONOMOUS_TOOL_PATTERNS: tuple[str, ...] = (
     "always reply", "always call me", "always warn", "nyabagam", "nabagam",
     "my profile", "my bio", "bio-data", "biodata", "what do you know about me",
     "what do you remember", "enna reminders", "enna rules",
+    # In-Cockpit HUD Overlays (News, Video/YouTube, Quiz, Review)
+    "top news", "show news", "news kaattu", "today news", "latest headlines",
+    "play youtube", "youtube-la", "youtube la", "play video", "video play",
+    "quiz me", "start quiz", "quiz podu", "oru quiz", "show review", "show summary",
+    # Universal Undo Stack
+    "undo", "undo pannu", "revert last", "take it back", "roll back", "rollback",
+    "enna undo", "what can be undone", "undo history",
+    # Smart Proactive Check-ins 2.0
+    "check in", "check-in", "checkin", "proactive", "snooze check", "mute check",
+    "do not disturb", "quiet hours",
+    # Opt-in Clap-to-Launch
+    "clap to launch", "clap-to-launch", "double clap", "clap detect",
+    "clap launch", "clap mode", "clap status",
+    # Hot-Drop Plugins & Niche Skills
+    "plugin", "plugins", "reload plugin", "whatsapp", "telegram",
+    "meeting notes", "meeting transcript", "flight", "flights", "train ticket",
+    "google docs", "google sheets", "calendar event", "ics",
+    "game update", "winget", "create plugin", "custom plugin",
+    "analyze csv", "data analysis", "diagram", "flowchart", "mermaid",
+    "knowledge note", "vault note", "scaffold project", "create project",
+    "task board", "kanban", "add task",
 )
 
 

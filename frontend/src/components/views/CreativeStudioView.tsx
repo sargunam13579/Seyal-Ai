@@ -36,7 +36,7 @@ const MESH_PRESETS = [
 ];
 
 const IMAGE_STYLES = [
-  { id: 'cyberpunk_hud', label: 'JARVIS Cyan HUD' },
+  { id: 'cyberpunk_hud', label: 'Seyal AI Cyan HUD' },
   { id: '3d_render', label: '3D Octane Render' },
   { id: 'photorealistic', label: 'Photorealistic' },
   { id: 'anime', label: 'Anime Art' },

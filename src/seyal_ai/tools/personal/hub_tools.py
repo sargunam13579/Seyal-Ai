@@ -308,10 +308,13 @@ class ListRemindersAndProfileTool(BaseTool):
 
 
 def get_personal_hub_tools(service: UserKnowledgeService | None = None) -> list[BaseTool]:
-    """Return all personal hub voice tools (reminders, bio-data, standing rules)."""
+    """Return all personal hub voice tools (reminders, bio-data, standing rules, smart check-ins)."""
+    from seyal_ai.tools.personal.proactive_tools import ConfigureProactiveCheckinsTool
+
     return [
         SetReminderTool(service=service),
         RememberUserFactTool(service=service),
         AddStandingRuleTool(service=service),
         ListRemindersAndProfileTool(service=service),
+        ConfigureProactiveCheckinsTool(),
     ]

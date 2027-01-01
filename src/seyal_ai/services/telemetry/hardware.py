@@ -223,9 +223,29 @@ class HardwareTelemetryMixin:
             pass
         return ""
 
-    def set_screen_brightness(self, level: int) -> tuple[bool, str]:
+    def get_screen_brightness(self) -> int | None:
+        """Read current laptop screen brightness (0-100%) via WMI, or None if unavailable."""
+        try:
+            cmd = "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness).CurrentBrightness"
+            res = subprocess.run(
+                ["powershell", "-Command", cmd],
+                capture_output=True,
+                text=True,
+                timeout=1.5,
+                creationflags=_NO_WINDOW_FLAG,
+            )
+            raw = (res.stdout or "").strip()
+            if raw:
+                first_line = raw.splitlines()[0].strip()
+                return max(0, min(100, int(float(first_line))))
+        except Exception:
+            pass
+        return None
+
+    def set_screen_brightness(self, level: int, record_undo: bool = True) -> tuple[bool, str]:
         """Adjust laptop screen brightness (0-100%) via WMI in < 50ms."""
         level = max(0, min(100, level))
+        previous_level = self.get_screen_brightness() if record_undo else None
         try:
             cmd = f"(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods).WmiSetBrightness(1, {level})"
             subprocess.run(
@@ -234,6 +254,20 @@ class HardwareTelemetryMixin:
                 timeout=2.0,
                 creationflags=_NO_WINDOW_FLAG,
             )
+            if record_undo and previous_level is not None and previous_level != level:
+                try:
+                    from seyal_ai.services.undo_stack import get_undo_stack
+
+                    get_undo_stack().record(
+                        action_type="brightness_change",
+                        label=f"Changed brightness to {level}%",
+                        payload={
+                            "previous_level": previous_level,
+                            "new_level": level,
+                        },
+                    )
+                except Exception:
+                    pass
             return True, f"Screen brightness {level}%-ku maathiten!"
         except Exception as e:
             return False, f"Brightness maatha mudiyala: {e}"

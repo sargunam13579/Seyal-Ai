@@ -42,7 +42,7 @@ IMAGE_MODELS_CASCADE = [
 ]
 
 STYLE_PRESETS = {
-    "cyberpunk_hud": "sleek Iron Man / JARVIS holographic cyan neon futuristic style, dark slate backdrop, ultra crisp",
+    "cyberpunk_hud": "sleek futuristic holographic cyan neon tactical HUD style, dark obsidian backdrop, ultra crisp",
     "photorealistic": "photorealistic studio lighting, sharp focus, 8k detail, natural textures",
     "3d_render": "octane 3D render, dramatic rim lighting, metallic PBR materials, clean composition",
     "anime": "vibrant modern anime illustration, crisp lineart, cinematic lighting",

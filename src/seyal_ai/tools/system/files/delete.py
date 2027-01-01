@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from seyal_ai.services.undo_stack import get_undo_stack
 from seyal_ai.tools.base import BaseTool, RiskLevel, TargetDevice, ToolResult
 from seyal_ai.tools.system.files.utils import _format_size, _resolve_path
 
@@ -153,6 +154,11 @@ class DeletePathTool(BaseTool):
             )
 
         try:
+            backup_path: str | None = None
+            if target.is_file():
+                with contextlib.suppress(Exception):
+                    backup_path = get_undo_stack().backup_file(target)
+
             moved_to_recycle_bin = False
             try:
                 import importlib
@@ -188,6 +194,18 @@ class DeletePathTool(BaseTool):
                     shutil.rmtree(target)
                 else:
                     target.unlink()
+
+            if backup_path and not info.get("is_dir"):
+                with contextlib.suppress(Exception):
+                    get_undo_stack().record(
+                        action_type="delete_path",
+                        label=f"Deleted file '{target.name}'",
+                        payload={
+                            "path": str(target),
+                            "backup_path": backup_path,
+                            "is_dir": False,
+                        },
+                    )
 
             bin_status = "moved to Windows Recycle Bin" if moved_to_recycle_bin else "permanently deleted"
             target_type = "folder" if info.get("is_dir") else "file"

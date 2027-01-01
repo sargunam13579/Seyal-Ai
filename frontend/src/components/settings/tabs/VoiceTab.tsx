@@ -10,6 +10,7 @@ import {
   MicrophoneTesterCard,
   SpeechCadenceCard,
   ConversationalModesCard,
+  ClapLaunchCard,
 } from './voice';
 import type { VoicePreset } from './voice';
 
@@ -30,6 +31,8 @@ export const VoiceTab: React.FC = () => {
     setAutoListen,
     bargeInEnabled,
     setBargeInEnabled,
+    selectedAudioInputId,
+    setSelectedAudioInputId,
   } = useVoice();
 
   const [activeCategory, setActiveCategory] = useState<'all' | 'tamil' | 'global' | 'indian'>('all');
@@ -328,6 +331,8 @@ export const VoiceTab: React.FC = () => {
             micVolume={micVolume}
             micDeviceLabel={micDeviceLabel}
             micError={micError}
+            selectedDeviceId={selectedAudioInputId}
+            onSelectDevice={setSelectedAudioInputId}
             toggleMicTest={toggleMicTest}
           />
 
@@ -364,6 +369,9 @@ export const VoiceTab: React.FC = () => {
               void persistVoiceConfig({ auto_voice_response: enabled });
             }}
           />
+
+          {/* Section 4: Opt-In Clap-to-Launch (Strictly OFF by Default) */}
+          <ClapLaunchCard />
         </div>
       </div>
     </div>

@@ -193,4 +193,42 @@ describe('ConvoComputerUseAgentView — Pure Voice-Only HUD + Bottom-Right Text 
     expect(mockStopSpeaking).toHaveBeenCalled()
     expect(isSpeakingState).toBe(false)
   })
+
+  it('renders Seyal AI tactical cockpit panels and dock without chat bubbles', () => {
+    const { getByText, getByLabelText } = render(<ConvoComputerUseAgentView />)
+
+    expect(getByText('Systems')).toBeInTheDocument()
+    expect(getByText('Windows')).toBeInTheDocument()
+    expect(getByText('Network')).toBeInTheDocument()
+    expect(getByText('Tasks')).toBeInTheDocument()
+    expect(getByText('Communications')).toBeInTheDocument()
+    expect(getByText('Command')).toBeInTheDocument()
+    expect(getByLabelText('Seyal AI tactical dock')).toBeInTheDocument()
+  })
+
+  it('keeps center HUD spotless and switches Face, Point Cloud, and Reactor via dock Look popover', () => {
+    const { getByText, getByTestId, queryByText } = render(<ConvoComputerUseAgentView />)
+
+    // Center HUD has zero cluttered toggle pills by default
+    expect(queryByText('Holo Face')).toBeNull()
+    expect(queryByText('Point Cloud')).toBeNull()
+    expect(getByTestId('voice-dock-mic-btn')).toBeInTheDocument()
+
+    // Open minimal Look popover from bottom dock
+    fireEvent.click(getByTestId('dock-look-btn'))
+    expect(getByText('Hologram')).toBeInTheDocument()
+    expect(getByText('Point Cloud')).toBeInTheDocument()
+
+    // Toggle to pure 3D Point Cloud mode
+    fireEvent.click(getByText('Point Cloud'))
+
+    // Switch to Reactor (hides Face Style controls, preserves mic trigger)
+    fireEvent.click(getByText('Reactor'))
+    expect(queryByText('Point Cloud')).toBeNull()
+    expect(getByTestId('voice-dock-mic-btn')).toBeInTheDocument()
+
+    // Switch back to Face cleanly
+    fireEvent.click(getByText('Face'))
+    expect(getByText('Point Cloud')).toBeInTheDocument()
+  })
 })

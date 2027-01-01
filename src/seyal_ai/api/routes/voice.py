@@ -786,3 +786,339 @@ async def voice_websocket_stream(websocket: WebSocket) -> None:
         interim_task = None
         speech_chunks.clear()
 
+
+# ---------------------------------------------------------------------------
+# Gemini Live Real-Time Bidirectional Voice Engine (16kHz in -> 24kHz out)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/devices", dependencies=[Depends(require_api_access)])
+async def get_native_audio_devices() -> dict[str, Any]:
+    """Enumerate system microphones and speakers available via sounddevice."""
+    from seyal_ai.voice.native_audio import list_audio_devices
+
+    return list_audio_devices()
+
+
+@router.get("/live/status", dependencies=[Depends(require_api_access)])
+async def get_gemini_live_status(request: Request) -> dict[str, Any]:
+    """Return Gemini Live voice engine availability, model ladder, and voices."""
+    from seyal_ai.voice.live_engine import get_live_engine_status
+
+    settings = getattr(request.app.state, "settings", None)
+    return get_live_engine_status(settings)
+
+
+@router.websocket("/live")
+async def gemini_live_voice_websocket(websocket: WebSocket) -> None:
+    """
+    Full-duplex Gemini Live WebSocket endpoint.
+
+    Supports two audio transport modes via ``?audio_mode=native|browser``:
+      - ``native``: Direct Python ``sounddevice`` 16kHz mic in / 24kHz speaker out
+        on the host machine (bypasses browser/Electron autoplay restrictions),
+        sending lightweight ``audio_telemetry`` frames (mic level + viseme) to UI.
+      - ``browser``: Streams raw 16kHz/24kHz PCM binary frames over WebSocket.
+    """
+    ws_user = await verify_websocket_access(websocket)
+    if ws_user is None:
+        await websocket.close(code=1008, reason="Authentication required")
+        return
+
+    await websocket.accept()
+
+    from google.genai import types as genai_types
+
+    from seyal_ai.voice.live_engine import (
+        GeminiLiveVoiceSession,
+        LiveEngineUnavailableError,
+        execute_live_tool,
+    )
+    from seyal_ai.voice.native_audio import NativeAudioBridge
+
+    ws_settings = getattr(websocket.app.state, "settings", None)
+    brain = getattr(websocket.app.state, "brain", None)
+
+    voice_hint = websocket.query_params.get("voice") or (
+        getattr(getattr(ws_settings, "voice", None), "tts", None)
+        and getattr(ws_settings.voice.tts, "voice", None)
+    )
+    language = websocket.query_params.get("language") or (
+        getattr(getattr(ws_settings, "voice", None), "language", "auto") or "auto"
+    )
+    raw_interrupt = websocket.query_params.get("interrupt_enabled", "false").lower()
+    interrupt_enabled = raw_interrupt in ("1", "true", "yes")
+    requested_mode = (websocket.query_params.get("audio_mode") or "browser").strip().lower()
+    audio_mode = "native" if requested_mode == "native" else "browser"
+    raw_in_dev = websocket.query_params.get("input_device", "").strip()
+    raw_out_dev = websocket.query_params.get("output_device", "").strip()
+    in_dev_idx = int(raw_in_dev) if raw_in_dev.isdigit() else None
+    out_dev_idx = int(raw_out_dev) if raw_out_dev.isdigit() else None
+    is_assistant_speaking = False
+
+    session = GeminiLiveVoiceSession(
+        settings=ws_settings,
+        brain=brain,
+        voice=voice_hint,
+        language=language,
+    )
+
+    try:
+        await session.connect()
+    except LiveEngineUnavailableError as exc:
+        log.warning("Gemini Live unavailable -> instructing client to fall back offline: %s", exc)
+        await _safe_send_json(
+            websocket,
+            {"event": "live_fallback", "reason": str(exc)},
+        )
+        try:
+            await websocket.close(code=1000)
+        except Exception:
+            pass
+        return
+    except Exception as exc:
+        log.warning("Gemini Live connect error -> offline fallback: %s", exc)
+        await _safe_send_json(
+            websocket,
+            {"event": "live_fallback", "reason": str(exc)},
+        )
+        try:
+            await websocket.close(code=1000)
+        except Exception:
+            pass
+        return
+
+    bridge: NativeAudioBridge | None = None
+    if audio_mode == "native":
+        loop = asyncio.get_running_loop()
+        telemetry_inflight = False
+
+        def _push_telemetry(data: dict[str, Any]) -> None:
+            nonlocal telemetry_inflight
+            if telemetry_inflight or websocket.client_state != WebSocketState.CONNECTED:
+                return
+            telemetry_inflight = True
+
+            async def _send() -> None:
+                nonlocal telemetry_inflight
+                try:
+                    await _safe_send_json(websocket, {"event": "audio_telemetry", **data})
+                finally:
+                    telemetry_inflight = False
+
+            loop.call_soon_threadsafe(lambda: asyncio.create_task(_send()))
+
+        candidate = NativeAudioBridge(
+            loop=loop,
+            input_device=in_dev_idx,
+            output_device=out_dev_idx,
+            interrupt_enabled=interrupt_enabled,
+            on_telemetry=_push_telemetry,
+        )
+        try:
+            candidate.start()
+            bridge = candidate
+        except Exception as audio_err:
+            log.warning(
+                "NativeAudioBridge unavailable (%s) -> falling back to browser audio mode",
+                audio_err,
+            )
+            audio_mode = "browser"
+            bridge = None
+
+    await _safe_send_json(
+        websocket,
+        {
+            "event": "live_connected",
+            "model": session.model_name,
+            "voice": session.voice_name,
+            "sample_rate": 24000,
+            "language": language,
+            "interrupt_enabled": interrupt_enabled,
+            "audio_mode": audio_mode,
+        },
+    )
+
+    async def _native_mic_to_live() -> None:
+        assert bridge is not None
+        received_first = False
+        while bridge.is_running:
+            chunk = await bridge.pcm_in_queue.get()
+            if not chunk:
+                continue
+            if not received_first:
+                received_first = True
+                log.info("Gemini Live native mic streaming active (%d bytes/chunk)", len(chunk))
+            try:
+                await session.send_audio_pcm16(chunk)
+            except Exception as send_err:
+                log.warning("Gemini Live native mic send error: %s", send_err)
+                return
+
+    async def _client_to_live() -> None:
+        nonlocal interrupt_enabled, is_assistant_speaking, language
+        received_first_audio = False
+        while True:
+            message = await websocket.receive()
+            if message.get("type") == "websocket.disconnect":
+                return
+            if "bytes" in message and message["bytes"]:
+                if bridge is not None:
+                    continue
+                raw_bytes = message["bytes"]
+                if not raw_bytes:
+                    continue
+                if is_assistant_speaking and not interrupt_enabled:
+                    continue
+                if not received_first_audio:
+                    received_first_audio = True
+                    log.info("Gemini Live received first client PCM audio chunk (%d bytes)", len(raw_bytes))
+                try:
+                    await session.send_audio_pcm16(raw_bytes)
+                except Exception as send_err:
+                    log.warning("Gemini Live audio send error: %s", send_err)
+                    return
+            elif "text" in message and message["text"]:
+                try:
+                    payload = json.loads(message["text"])
+                except Exception:
+                    continue
+                msg_type = payload.get("type", "")
+                if msg_type == "config":
+                    if isinstance(payload.get("language"), str):
+                        language = payload["language"]
+                    if isinstance(payload.get("interrupt_enabled"), bool):
+                        interrupt_enabled = payload["interrupt_enabled"]
+                        if bridge is not None:
+                            bridge.set_interrupt_enabled(interrupt_enabled)
+                elif msg_type == "mute":
+                    if bridge is not None:
+                        bridge.set_muted(bool(payload.get("status", False)))
+                elif msg_type == "interrupt":
+                    is_assistant_speaking = False
+                    if bridge is not None:
+                        bridge.flush_output()
+                elif msg_type == "assistant_speaking":
+                    is_assistant_speaking = bool(payload.get("status", False))
+                elif msg_type == "text" and isinstance(payload.get("text"), str):
+                    txt = payload["text"].strip()
+                    if txt:
+                        await session.send_text(txt)
+                elif msg_type == "ping":
+                    await _safe_send_json(websocket, {"event": "pong"})
+
+    async def _live_to_client() -> None:
+        nonlocal is_assistant_speaking
+        async for resp in session.receive():
+            sc = getattr(resp, "server_content", None)
+            if sc is not None:
+                if getattr(sc, "interrupted", False):
+                    is_assistant_speaking = False
+                    if bridge is not None:
+                        bridge.flush_output()
+                    await _safe_send_json(websocket, {"event": "live_interrupted"})
+
+                in_tr = getattr(sc, "input_transcription", None)
+                if in_tr and getattr(in_tr, "text", None):
+                    await _safe_send_json(
+                        websocket,
+                        {"event": "input_transcript", "text": str(in_tr.text)},
+                    )
+
+                out_tr = getattr(sc, "output_transcription", None)
+                if out_tr and getattr(out_tr, "text", None):
+                    await _safe_send_json(
+                        websocket,
+                        {"event": "output_transcript", "text": str(out_tr.text)},
+                    )
+
+                sent_audio_in_turn = False
+                model_turn = getattr(sc, "model_turn", None)
+                if model_turn is not None:
+                    for part in getattr(model_turn, "parts", None) or []:
+                        inline = getattr(part, "inline_data", None)
+                        data = getattr(inline, "data", None) if inline is not None else None
+                        if data:
+                            sent_audio_in_turn = True
+                            is_assistant_speaking = True
+                            if bridge is not None:
+                                bridge.enqueue_output_pcm24k(data)
+                            elif websocket.client_state == WebSocketState.CONNECTED:
+                                await websocket.send_bytes(data)
+
+                if not sent_audio_in_turn:
+                    raw_resp_data = getattr(resp, "data", None)
+                    if raw_resp_data:
+                        is_assistant_speaking = True
+                        if bridge is not None:
+                            bridge.enqueue_output_pcm24k(raw_resp_data)
+                        elif websocket.client_state == WebSocketState.CONNECTED:
+                            await websocket.send_bytes(raw_resp_data)
+
+                if getattr(sc, "turn_complete", False):
+                    is_assistant_speaking = False
+                    await _safe_send_json(websocket, {"event": "turn_complete"})
+
+            tool_call = getattr(resp, "tool_call", None)
+            if tool_call is not None:
+                fn_calls = getattr(tool_call, "function_calls", None) or []
+                if fn_calls:
+                    fn_responses: list[genai_types.FunctionResponse] = []
+                    for fc in fn_calls:
+                        fc_name = str(getattr(fc, "name", "") or "")
+                        fc_id = getattr(fc, "id", None)
+                        raw_args = getattr(fc, "args", None)
+                        fc_args = dict(raw_args) if isinstance(raw_args, dict) else {}
+                        await _safe_send_json(
+                            websocket,
+                            {"event": "tool_start", "name": fc_name, "args": fc_args},
+                        )
+                        ok, output = await execute_live_tool(fc_name, fc_args, brain=brain)
+                        await _safe_send_json(
+                            websocket,
+                            {
+                                "event": "tool_done",
+                                "name": fc_name,
+                                "success": ok,
+                                "output": str(output)[:280],
+                            },
+                        )
+                        fn_responses.append(
+                            genai_types.FunctionResponse(
+                                id=fc_id,
+                                name=fc_name,
+                                response={"result": str(output), "success": ok},
+                            )
+                        )
+                    await session.send_tool_responses(fn_responses)
+
+    tasks = [
+        asyncio.create_task(_client_to_live()),
+        asyncio.create_task(_live_to_client()),
+    ]
+    if bridge is not None:
+        tasks.append(asyncio.create_task(_native_mic_to_live()))
+
+    try:
+        done, pending = await asyncio.wait(
+            tasks,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for task in pending:
+            task.cancel()
+        for task in done:
+            exc = task.exception()
+            if exc and not isinstance(exc, (WebSocketDisconnect, asyncio.CancelledError)):
+                log.warning("Gemini Live session loop ended: %s", exc)
+    except WebSocketDisconnect:
+        log.info("Client disconnected from Gemini Live WebSocket")
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        if bridge is not None:
+            bridge.stop()
+        if websocket.client_state == WebSocketState.CONNECTED:
+            await _safe_send_json(websocket, {"event": "live_closed", "reason": "session_ended"})
+        await session.close()
+

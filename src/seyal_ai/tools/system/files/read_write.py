@@ -4,8 +4,10 @@ Seyal AI File Read, Create, and Edit Tools.
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
+from seyal_ai.services.undo_stack import get_undo_stack
 from seyal_ai.tools.base import BaseTool, RiskLevel, TargetDevice, ToolResult
 from seyal_ai.tools.system.files.utils import _resolve_path
 
@@ -70,8 +72,31 @@ class CreateFileTool(BaseTool):
             )
 
         try:
+            existed_before = file_path.exists()
+            backup_path: str | None = None
+            if existed_before:
+                with contextlib.suppress(Exception):
+                    backup_path = get_undo_stack().backup_file(file_path)
+
             file_path.parent.mkdir(parents=True, exist_ok=True)
             file_path.write_text(content, encoding="utf-8")
+
+            with contextlib.suppress(Exception):
+                action_label = (
+                    f"Overwrote file '{file_path.name}'"
+                    if existed_before
+                    else f"Created file '{file_path.name}'"
+                )
+                get_undo_stack().record(
+                    action_type="create_file",
+                    label=action_label,
+                    payload={
+                        "path": str(file_path),
+                        "existed_before": existed_before,
+                        "backup_path": backup_path,
+                    },
+                )
+
             return ToolResult.ok(
                 f"Successfully created file '{file_path}' ({len(content)} characters written).",
                 path=str(file_path),
@@ -239,13 +264,33 @@ class EditFileTool(BaseTool):
                     + ("\n" if current_content and not current_content.endswith("\n") else "")
                     + content
                 )
+                backup_path: str | None = None
+                with contextlib.suppress(Exception):
+                    backup_path = get_undo_stack().backup_file(file_path)
                 file_path.write_text(new_content, encoding="utf-8")
+                if backup_path:
+                    with contextlib.suppress(Exception):
+                        get_undo_stack().record(
+                            action_type="edit_file",
+                            label=f"Edited file '{file_path.name}' (append)",
+                            payload={"path": str(file_path), "backup_path": backup_path, "mode": mode},
+                        )
                 return ToolResult.ok(
                     f"Successfully appended content to '{file_path}'.", path=str(file_path)
                 )
 
             elif mode == "overwrite":
+                backup_path = None
+                with contextlib.suppress(Exception):
+                    backup_path = get_undo_stack().backup_file(file_path)
                 file_path.write_text(content, encoding="utf-8")
+                if backup_path:
+                    with contextlib.suppress(Exception):
+                        get_undo_stack().record(
+                            action_type="edit_file",
+                            label=f"Edited file '{file_path.name}' (overwrite)",
+                            payload={"path": str(file_path), "backup_path": backup_path, "mode": mode},
+                        )
                 return ToolResult.ok(
                     f"Successfully overwrote file '{file_path}'.", path=str(file_path)
                 )
@@ -258,7 +303,17 @@ class EditFileTool(BaseTool):
                 if target_text not in current_content:
                     return ToolResult.fail(f"Target text was not found in '{file_path}'.")
                 new_content = current_content.replace(target_text, content)
+                backup_path = None
+                with contextlib.suppress(Exception):
+                    backup_path = get_undo_stack().backup_file(file_path)
                 file_path.write_text(new_content, encoding="utf-8")
+                if backup_path:
+                    with contextlib.suppress(Exception):
+                        get_undo_stack().record(
+                            action_type="edit_file",
+                            label=f"Edited file '{file_path.name}' (replace)",
+                            payload={"path": str(file_path), "backup_path": backup_path, "mode": mode},
+                        )
                 return ToolResult.ok(
                     f"Successfully replaced target text in '{file_path}'.", path=str(file_path)
                 )

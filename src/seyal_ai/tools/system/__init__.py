@@ -45,6 +45,13 @@ from seyal_ai.tools.documents import (
     ReadDocumentTool,
     get_document_tools,
 )
+from seyal_ai.tools.hud import (
+    PlayVideoOverlayTool,
+    ShowContentOverlayTool,
+    ShowNewsOverlayTool,
+    StartQuizOverlayTool,
+    get_hud_overlay_tools,
+)
 from seyal_ai.tools.memory.memory_tools import (
     ClearMemoryTool,
     DeleteMemoryTool,
@@ -56,6 +63,7 @@ from seyal_ai.tools.memory.memory_tools import (
 )
 from seyal_ai.tools.personal import (
     AddStandingRuleTool,
+    ConfigureProactiveCheckinsTool,
     ListRemindersAndProfileTool,
     RememberUserFactTool,
     SetReminderTool,
@@ -77,6 +85,7 @@ from seyal_ai.tools.system.basic import (
     SetVolumeTool,
     get_starter_tools,
 )
+from seyal_ai.tools.system.clap_tools import ManageClapLaunchTool
 from seyal_ai.tools.system.files import (
     CompressFilesTool,
     CopyFileTool,
@@ -97,6 +106,8 @@ from seyal_ai.tools.system.os_control import (
     ScreenshotTool,
     VolumeControlTool,
 )
+from seyal_ai.tools.system.plugin_tools import ManagePluginsTool
+from seyal_ai.tools.system.undo_tools import UndoLastActionTool
 from seyal_ai.tools.terminal.command import ExecuteCommandTool
 from seyal_ai.tools.vision.screen_tools import (
     ClickElementTool,
@@ -137,6 +148,9 @@ def get_laptop_tools() -> list[BaseTool]:
         ClipboardTool(),
         ExtendedSystemInfoTool(),
         LockScreenTool(),
+        UndoLastActionTool(),
+        ManageClapLaunchTool(),
+        ManagePluginsTool(),
         GetCurrentTimeTool(),
         SearchWebTool(),
         # Terminal command execution
@@ -155,6 +169,8 @@ def get_laptop_tools() -> list[BaseTool]:
         *get_memory_tools(),
         # Personal hub tools (reminders, bio-data, standing rules)
         *get_personal_hub_tools(),
+        # In-cockpit HUD overlay tools (news, video, quiz, content review)
+        *get_hud_overlay_tools(),
         # Cross-device ecosystem tools
         *get_device_tools(),
     ]
@@ -185,6 +201,9 @@ __all__ = [
     "ScreenshotTool",
     "ClipboardTool",
     "ExtendedSystemInfoTool",
+    "UndoLastActionTool",
+    "ManageClapLaunchTool",
+    "ManagePluginsTool",
     # Terminal
     "ExecuteCommandTool",
     # Vision & Screen
@@ -235,7 +254,14 @@ __all__ = [
     "RememberUserFactTool",
     "AddStandingRuleTool",
     "ListRemindersAndProfileTool",
+    "ConfigureProactiveCheckinsTool",
     "get_personal_hub_tools",
+    # HUD Overlays
+    "ShowNewsOverlayTool",
+    "PlayVideoOverlayTool",
+    "StartQuizOverlayTool",
+    "ShowContentOverlayTool",
+    "get_hud_overlay_tools",
     # Devices
     "ListDevicesTool",
     "ExecuteCrossDeviceCommandTool",

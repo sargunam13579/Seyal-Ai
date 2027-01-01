@@ -249,7 +249,7 @@ const MainContent: React.FC = () => {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#060911] text-slate-100 select-none">
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-[#00060a] text-slate-100 select-none">
       {/* Top Header HUD - Always visible for Seyal AI Conversational Computer-Use Agent */}
       <Header />
 

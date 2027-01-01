@@ -72,7 +72,7 @@ def _make_test_app(tmp_path: Path) -> FastAPI:
 @pytest.mark.asyncio
 async def test_real_qr_code_roundtrip() -> None:
     engine = CameraVisionEngine()
-    payload = "https://seyal.ai/jarvis-test"
+    payload = "https://seyal.ai/vision-test"
     b64 = _make_qr_base64(payload)
 
     res = await engine.analyze_frame(
