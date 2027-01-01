@@ -151,6 +151,14 @@ class ConfirmationManager:
         self._event_bus = get_event_bus()
 
     @property
+    def default_timeout(self) -> float:
+        return self._default_timeout
+
+    @default_timeout.setter
+    def default_timeout(self, seconds: float) -> None:
+        self._default_timeout = max(5.0, min(300.0, float(seconds)))
+
+    @property
     def has_pending(self) -> bool:
         """Whether a valid (non-expired) confirmation is pending."""
         if self._pending is None:

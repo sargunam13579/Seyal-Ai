@@ -41,6 +41,22 @@ class ToolRegistry:
         for tool in tools:
             self.register(tool)
 
+    def unregister(self, name: str) -> bool:
+        """Remove a tool from the registry by name if present."""
+        removed = self._tools.pop(name, None) is not None
+        if removed:
+            log.debug("Unregistered tool: %s", name)
+        return removed
+
+    def unregister_by_category(self, category: str) -> int:
+        """Remove all tools belonging to *category* and return count removed."""
+        to_remove = [name for name, tool in self._tools.items() if tool.category == category]
+        for name in to_remove:
+            self._tools.pop(name, None)
+        if to_remove:
+            log.debug("Unregistered %d tool(s) from category '%s'", len(to_remove), category)
+        return len(to_remove)
+
     def get(self, name: str) -> BaseTool | None:
         """Look up a tool by name."""
         return self._tools.get(name)

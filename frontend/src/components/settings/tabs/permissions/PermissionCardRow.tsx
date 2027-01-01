@@ -30,7 +30,7 @@ export const PermissionCardRow: React.FC<PermissionCardRowProps> = ({
   onSetMode,
 }) => {
   const IconComponent = item.icon;
-  const mode = permData?.mode || (permData?.granted ?? true ? 'allow' : 'block');
+  const mode = permData?.mode || (permData?.granted ? 'allow' : 'block');
   const lastAccessedText = formatLastAccessed(permData?.last_accessed_at, permData?.last_accessed_by);
 
   return (
@@ -80,7 +80,7 @@ export const PermissionCardRow: React.FC<PermissionCardRowProps> = ({
       </div>
 
       {/* 3-Way Mode Dropdown Selector */}
-      <div className="relative shrink-0 self-start sm:self-center">
+      <div className="relative shrink-0 self-start sm:self-center" data-permission-dropdown>
         <button
           type="button"
           disabled={isBusy || isApplyingPreset}
@@ -117,10 +117,7 @@ export const PermissionCardRow: React.FC<PermissionCardRowProps> = ({
 
         {/* Dropdown Menu Popover */}
         {isOpenDropdown && (
-          <div
-            onMouseLeave={onToggleDropdown}
-            className="absolute right-0 mt-1.5 w-48 rounded-xl bg-[#090f1d]/95 border border-slate-700/80 shadow-2xl p-1 z-50 backdrop-blur-xl space-y-0.5 animate-fadeIn"
-          >
+          <div className="absolute right-0 mt-1.5 w-48 rounded-xl bg-[#090f1d]/95 border border-slate-700/80 shadow-2xl p-1 z-50 backdrop-blur-xl space-y-0.5 animate-fadeIn">
             <button
               type="button"
               onClick={() => onSetMode('allow')}

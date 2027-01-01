@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import re
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -44,9 +43,11 @@ class ConversationalQueriesMixin:
         _status: AgentStatus
         _is_task_running: bool
         _convo_history: list[dict[str, str]]
+        _telemetry_cache: tuple[float, str] | None
 
         async def _build_user_language_prompt(self, current_input: str | None = None) -> str: ...
         async def _build_conversational_telemetry_prompt(self) -> str: ...
+        def _build_personalization_prompt(self) -> str: ...
 
     async def generate_welcome_greeting(self, user_name: str = "Friend") -> str:
         """
@@ -117,33 +118,6 @@ class ConversationalQueriesMixin:
         except Exception as e:
             log.debug("Dynamic memory retrieval notice for welcome greeting: %s", e)
 
-        recent_topics: list[str] = []
-        try:
-            from seyal_ai.database.engine import get_session
-            from seyal_ai.database.repositories.conversation import ConversationRepository
-            async with get_session() as db_session:
-                repo = ConversationRepository(db_session)
-                recent_convs, _ = await asyncio.wait_for(repo.list_conversations(offset=0, limit=10), timeout=0.8)
-                for conv in recent_convs:
-                    if conv.summary and conv.summary.strip():
-                        raw_s = conv.summary.strip()
-                        s = re.sub(r"^\[.*?\]\s*", "", raw_s).strip()
-                        if not s:
-                            s = raw_s
-                        lower_s = s.lower()
-                        if not any(g in lower_s for g in ("new chat", "untitled", "conversation", "test chat")):
-                            conv_date = conv.created_at.date() if hasattr(conv.created_at, 'date') else None
-                            if conv_date:
-                                days_ago = (today - conv_date).days
-                                time_desc = "today" if days_ago == 0 else ("yesterday" if days_ago == 1 else f"{days_ago} days ago")
-                                recent_topics.append(f"'{s}' ({time_desc})")
-                            else:
-                                recent_topics.append(f"'{s}'")
-                            if len(recent_topics) >= 3:
-                                break
-        except Exception as e:
-            log.debug("Conversation title history check notice: %s", e)
-
         try:
             router = self._router
             await router.initialize()
@@ -168,8 +142,6 @@ class ConversationalQueriesMixin:
                 context_items.append(f"Upcoming Milestones/Events: {', '.join(milestones[:2])}")
             if projects:
                 context_items.append(f"Ongoing Projects: {', '.join(projects[:2])}")
-            if recent_topics:
-                context_items.append(f"Recent Topics: {', '.join(recent_topics[:3])}")
             if preferences:
                 context_items.append(f"User Preferences: {', '.join(preferences[:2])}")
 
@@ -209,14 +181,32 @@ class ConversationalQueriesMixin:
         mt, kl = get_user_language_profile()
         return get_localized_response("welcome", mt, kl, user=user_name, time_greeting=time_greeting)
 
+    async def _learn_explicit_memory(self, goal: str) -> None:
+        """Persist explicit long-term preference patterns while keeping casual chat ephemeral."""
+        try:
+            from seyal_ai.memory.manager import get_memory_manager
+
+            learned = await get_memory_manager().auto_learn_from_message(goal)
+            if learned is not None:
+                self._telemetry_cache = None
+        except Exception as mem_err:
+            log.debug("Memory auto-learn notice in computer-use conversation: %s", mem_err)
+
     async def _handle_conversational_query(self, goal: str) -> dict[str, Any]:
         """Process conversational chit-chat, Q&A, and discussion using the Full Chatbot Engine."""
         self._status = AgentStatus.THINKING
         router = self._router
         await router.initialize()
+        await self._learn_explicit_memory(goal)
 
         lang_prompt = await self._build_user_language_prompt(current_input=goal)
-        system_content = CHATBOT_SYSTEM_PROMPT + lang_prompt + await self._build_conversational_telemetry_prompt()
+        personalization_prompt = self._build_personalization_prompt()
+        system_content = (
+            CHATBOT_SYSTEM_PROMPT
+            + personalization_prompt
+            + lang_prompt
+            + await self._build_conversational_telemetry_prompt()
+        )
 
         messages = [LLMMessage(role="system", content=system_content)]
         for msg in self._convo_history[-10:]:
@@ -264,9 +254,16 @@ class ConversationalQueriesMixin:
         self._status = AgentStatus.THINKING
         router = self._router
         await router.initialize()
+        await self._learn_explicit_memory(goal)
 
-        lang_prompt = await self._build_user_language_prompt()
-        system_content = CHATBOT_SYSTEM_PROMPT + lang_prompt + await self._build_conversational_telemetry_prompt()
+        lang_prompt = await self._build_user_language_prompt(current_input=goal)
+        personalization_prompt = self._build_personalization_prompt()
+        system_content = (
+            CHATBOT_SYSTEM_PROMPT
+            + personalization_prompt
+            + lang_prompt
+            + await self._build_conversational_telemetry_prompt()
+        )
 
         messages = [LLMMessage(role="system", content=system_content)]
         for msg in self._convo_history[-10:]:

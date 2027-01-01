@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Shield,
   ShieldAlert,
   AlertTriangle,
+  CheckCircle2,
   FolderOpen,
   Sliders,
   RotateCcw,
@@ -35,44 +36,95 @@ export const SafetyTab: React.FC = () => {
   const [newBlacklistPath, setNewBlacklistPath] = useState('');
   const [newSafeWorkspace, setNewSafeWorkspace] = useState('');
   const [newBlockedApp, setNewBlockedApp] = useState('');
-  const [safetyAlertMsg, setSafetyAlertMsg] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const settingsRef = useRef<SafetySettings>(safetySettings);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sliderDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    api
-      .getSafetySettings()
-      .then((res) => {
-        if (res) {
-          setSafetySettings((prev) => ({ ...prev, ...res }));
-        }
-      })
-      .catch((err) => console.warn('Could not load backend safety settings:', err));
+    settingsRef.current = safetySettings;
+  }, [safetySettings]);
+
+  const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ type, message });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const showToast = (msg: string) => {
-    setSafetyAlertMsg(msg);
-    setTimeout(() => setSafetyAlertMsg(null), 4000);
-  };
+  useEffect(() => {
+    let active = true;
+    const loadFromBackend = async () => {
+      try {
+        const res = await api.getSafetySettings();
+        if (active && res) {
+          const merged = { ...defaultSafetySettings, ...res };
+          settingsRef.current = merged;
+          setSafetySettings(merged);
+          try {
+            localStorage.setItem('seyal_safety_config', JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+        }
+      } catch (err) {
+        console.warn('Could not load backend safety settings:', err);
+      }
+    };
+    void loadFromBackend();
+    return () => {
+      active = false;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (sliderDebounceRef.current) clearTimeout(sliderDebounceRef.current);
+    };
+  }, []);
 
-  const updateSafetySetting = <K extends keyof SafetySettings>(key: K, val: SafetySettings[K]) => {
-    setSafetySettings((prev) => {
-      const updated = { ...prev, [key]: val };
+  const persistSafetySettings = useCallback(
+    async (updated: SafetySettings, successMessage?: string) => {
       try {
         localStorage.setItem('seyal_safety_config', JSON.stringify(updated));
-      } catch (e) {
-        console.error(e);
+      } catch {
+        // ignore
       }
-      api.updateSafetySettings(updated).catch((err) => {
-        console.warn('Failed to sync safety setting with backend:', err);
-      });
-      return updated;
-    });
+      try {
+        await api.updateSafetySettings(updated);
+        if (successMessage) showToast(successMessage, 'success');
+      } catch (err: any) {
+        const detail = err?.response?.data?.detail || err?.message || 'Failed to sync safety policy';
+        showToast(String(detail), 'error');
+      }
+    },
+    [showToast]
+  );
+
+  const updateSafetySetting = <K extends keyof SafetySettings>(key: K, val: SafetySettings[K]) => {
+    const updated: SafetySettings = { ...settingsRef.current, [key]: val };
+    settingsRef.current = updated;
+    setSafetySettings(updated);
+
+    if (key === 'confirmationTimeoutSec') {
+      try {
+        localStorage.setItem('seyal_safety_config', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      if (sliderDebounceRef.current) clearTimeout(sliderDebounceRef.current);
+      sliderDebounceRef.current = setTimeout(() => {
+        void persistSafetySettings(settingsRef.current);
+      }, 250);
+      return;
+    }
+
+    void persistSafetySettings(updated);
   };
 
   const applyProfile = (profile: 'zero_trust' | 'balanced' | 'developer') => {
     let updated: SafetySettings;
+    let msg: string;
     if (profile === 'zero_trust') {
       updated = {
-        ...safetySettings,
+        ...settingsRef.current,
         profile: 'zero_trust',
         requireConfirmDelete: true,
         requireConfirmTerminal: true,
@@ -84,10 +136,10 @@ export const SafetyTab: React.FC = () => {
         maskPasswords: true,
         confirmationTimeoutSec: 15,
       };
-      showToast('Applied Zero-Trust Paranoid Guardrail profile 🔒');
+      msg = 'Applied Zero-Trust Paranoid Guardrail profile';
     } else if (profile === 'developer') {
       updated = {
-        ...safetySettings,
+        ...settingsRef.current,
         profile: 'developer',
         requireConfirmDelete: false,
         requireConfirmTerminal: false,
@@ -99,10 +151,10 @@ export const SafetyTab: React.FC = () => {
         maskPasswords: true,
         confirmationTimeoutSec: 60,
       };
-      showToast('Applied High-Velocity Developer profile ⚡');
+      msg = 'Applied High-Velocity Developer profile';
     } else {
       updated = {
-        ...safetySettings,
+        ...settingsRef.current,
         profile: 'balanced',
         requireConfirmDelete: true,
         requireConfirmTerminal: true,
@@ -114,39 +166,35 @@ export const SafetyTab: React.FC = () => {
         maskPasswords: true,
         confirmationTimeoutSec: 30,
       };
-      showToast('Applied Balanced Operator Guardrail profile ⚖️');
+      msg = 'Applied Balanced Operator Guardrail profile';
     }
+    settingsRef.current = updated;
     setSafetySettings(updated);
-    try {
-      localStorage.setItem('seyal_safety_config', JSON.stringify(updated));
-    } catch (e) {
-      console.error(e);
-    }
-    api.updateSafetySettings(updated).catch((err) => {
-      console.warn('Failed to sync safety profile with backend:', err);
-    });
+    void persistSafetySettings(updated, msg);
   };
 
   const handleResetToDefaults = () => {
-    if (!confirm('Reset all safety guardrails to factory strict standards?')) return;
-    setSafetySettings(defaultSafetySettings);
-    try {
-      localStorage.setItem('seyal_safety_config', JSON.stringify(defaultSafetySettings));
-    } catch (e) {
-      console.error(e);
-    }
-    api.updateSafetySettings(defaultSafetySettings).catch((err) => {
-      console.warn('Failed to reset safety settings on backend:', err);
-    });
-    showToast('Reset safety guardrails to factory defaults 🛡️');
+    setConfirmReset(false);
+    const freshDefaults: SafetySettings = {
+      ...defaultSafetySettings,
+      blacklistPaths: [...defaultSafetySettings.blacklistPaths],
+      safeWorkspaces: [...defaultSafetySettings.safeWorkspaces],
+      blockedApplications: [...defaultSafetySettings.blockedApplications],
+    };
+    settingsRef.current = freshDefaults;
+    setSafetySettings(freshDefaults);
+    void persistSafetySettings(freshDefaults, 'Reset safety guardrails to factory defaults');
   };
 
   const handleTriggerEmergencyStop = async () => {
     try {
       await api.emergencyStopTasks('EMERGENCY FREEZE initiated by Operator');
-      showToast('🚨 EMERGENCY STOP EXECUTED: All background agent tasks frozen.');
+      showToast('EMERGENCY STOP EXECUTED: All background agent tasks frozen.', 'error');
     } catch (err: any) {
-      showToast(`Emergency Stop failed: ${err?.message || err}`);
+      showToast(
+        `Emergency Stop failed: ${err?.response?.data?.detail || err?.message || err}`,
+        'error'
+      );
     }
   };
 
@@ -162,7 +210,7 @@ export const SafetyTab: React.FC = () => {
     </button>
   );
 
-  // Active guards count
+  // Dynamic Active Safeguards Count (8 total switches)
   const activeSafeguardsCount = [
     safetySettings.requireConfirmDelete,
     safetySettings.requireConfirmTerminal,
@@ -173,6 +221,22 @@ export const SafetyTab: React.FC = () => {
     safetySettings.maskCreditCards,
     safetySettings.maskPasswords,
   ].filter(Boolean).length;
+
+  const shieldLabel =
+    activeSafeguardsCount === 8
+      ? `STRICT (${activeSafeguardsCount}/8)`
+      : activeSafeguardsCount >= 5
+      ? `ACTIVE (${activeSafeguardsCount}/8)`
+      : activeSafeguardsCount >= 1
+      ? `REDUCED (${activeSafeguardsCount}/8)`
+      : 'EXPOSED (0/8)';
+
+  const shieldColorClass =
+    activeSafeguardsCount >= 7
+      ? 'text-emerald-400'
+      : activeSafeguardsCount >= 4
+      ? 'text-amber-300'
+      : 'text-rose-400';
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto custom-scrollbar animate-fadeIn">
@@ -196,19 +260,39 @@ export const SafetyTab: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {confirmReset ? (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/50 text-xs">
+                <span className="text-amber-200 font-medium">Reset all?</span>
+                <button
+                  type="button"
+                  onClick={handleResetToDefaults}
+                  className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer"
+                >
+                  Confirm
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 hover:border-slate-600 text-xs font-medium text-slate-300 transition-all cursor-pointer"
+                title="Reset to factory safe defaults"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+                <span>Reset Defaults</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={handleResetToDefaults}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 hover:border-slate-600 text-xs font-medium text-slate-300 transition-all cursor-pointer"
-              title="Reset to factory safe defaults"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
-              <span>Reset Defaults</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleTriggerEmergencyStop}
+              onClick={() => void handleTriggerEmergencyStop()}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 border border-rose-500 text-xs font-bold text-white shadow-md shadow-rose-950/50 transition-all cursor-pointer"
               title="Immediately freeze all running agent subprocesses"
             >
@@ -222,10 +306,10 @@ export const SafetyTab: React.FC = () => {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-3 pt-3 border-t border-slate-800/80 text-[11px]">
           <div className="px-3 py-2 rounded-lg bg-slate-900/60 border border-slate-800 flex items-center justify-between">
             <span className="text-slate-400 flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 text-emerald-400" />
+              <Shield className={`w-3.5 h-3.5 ${shieldColorClass}`} />
               Shield Status:
             </span>
-            <span className="font-semibold text-emerald-400 font-mono">ACTIVE (8/8)</span>
+            <span className={`font-semibold font-mono ${shieldColorClass}`}>{shieldLabel}</span>
           </div>
 
           <div className="px-3 py-2 rounded-lg bg-slate-900/60 border border-slate-800 flex items-center justify-between">
@@ -255,10 +339,20 @@ export const SafetyTab: React.FC = () => {
       </div>
 
       {/* Toast Notification Banner */}
-      {safetyAlertMsg && (
-        <div className="mx-6 sm:mx-8 mt-4 bg-rose-950/80 border border-rose-500/40 text-rose-200 text-xs px-4 py-2.5 rounded-lg flex items-center gap-2.5 shadow-lg shadow-rose-950/50 animate-in fade-in">
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-          <span className="font-medium">{safetyAlertMsg}</span>
+      {toast && (
+        <div
+          className={`mx-6 sm:mx-8 mt-4 text-xs px-4 py-2.5 rounded-lg flex items-center gap-2.5 shadow-lg border animate-in fade-in ${
+            toast.type === 'error'
+              ? 'bg-rose-950/80 border-rose-500/40 text-rose-200 shadow-rose-950/50'
+              : 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200 shadow-emerald-950/50'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span className="font-medium">{toast.message}</span>
         </div>
       )}
 
@@ -298,7 +392,7 @@ export const SafetyTab: React.FC = () => {
 
         {/* 7. Emergency Killswitch Hero */}
         <EmergencyKillswitchCard
-          onTriggerEmergencyStop={handleTriggerEmergencyStop}
+          onTriggerEmergencyStop={() => void handleTriggerEmergencyStop()}
         />
       </div>
     </div>

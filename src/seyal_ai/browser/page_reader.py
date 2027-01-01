@@ -53,24 +53,20 @@ class PageReader:
         title = await page.title() or "Untitled"
         url = page.url or "about:blank"
 
-        # Extract structured content via JS evaluation
+        # Extract structured content via JS evaluation WITHOUT mutating live DOM
         dom_data = await page.evaluate(
             """() => {
-            // Remove noise (scripts, styles, hidden elements)
-            const scripts = document.querySelectorAll('script, style, noscript, nav, footer, svg');
-            scripts.forEach(s => s.remove());
-
-            // Extract Headings
+            // Extract Headings from live document
             const headings = [];
             document.querySelectorAll('h1, h2, h3').forEach(h => {
-                const t = h.innerText.trim();
+                const t = (h.innerText || h.textContent || '').trim();
                 if (t.length > 0) headings.push(t);
             });
 
-            // Extract Links
+            // Extract Links from live document
             const links = [];
             document.querySelectorAll('a[href]').forEach(a => {
-                const t = a.innerText.trim();
+                const t = (a.innerText || a.textContent || '').trim();
                 const u = a.href;
                 if (t.length > 0 && u.startsWith('http')) {
                     links.push({
@@ -81,8 +77,13 @@ class PageReader:
                 }
             });
 
-            // Extract Body Text
-            const bodyText = document.body ? document.body.innerText : '';
+            // Clone body before removing noise so live page DOM stays intact
+            let bodyText = '';
+            if (document.body) {
+                const clone = document.body.cloneNode(true);
+                clone.querySelectorAll('script, style, noscript, nav, footer, svg').forEach(s => s.remove());
+                bodyText = clone.innerText || clone.textContent || '';
+            }
             return {
                 headings: headings.slice(0, 20),
                 links: links.slice(0, 50),

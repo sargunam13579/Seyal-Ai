@@ -29,8 +29,8 @@ from seyal_ai.platform.database.fencing import (
     WorkerFencingManager,
 )
 from seyal_ai.platform.database.models import (
-    Conversation,
-    Message,
+    MemoryEntry,
+    Preference,
     SyncOutbox,
     User,
 )
@@ -87,33 +87,28 @@ async def test_sync03_sync04_atomic_outbox_generation_and_fifo_order(sync_db: Pa
         session.add(user)
         await session.flush()
 
-        db_sess = DBSession(user_id=user.id)
-        session.add(db_sess)
+        pref = Preference(user_id=user.id, key="theme", value="dark")
+        session.add(pref)
         await session.flush()
 
-        conv = Conversation(session_id=db_sess.id, summary="Project Sync")
-        session.add(conv)
-        await session.flush()
-
-        # Atomic Outbox creation
         outbox_entry1 = SyncOutbox(
-            entity_type="conversation",
-            entity_id=conv.id,
+            entity_type="preference",
+            entity_id=pref.id,
             action="CREATE",
-            payload={"summary": conv.summary},
+            payload={"key": pref.key, "value": pref.value},
             status="PENDING",
         )
         session.add(outbox_entry1)
 
-        msg = Message(conversation_id=conv.id, role="user", content="Sync me to cloud")
-        session.add(msg)
+        mem = MemoryEntry(user_id=user.id, memory_type="semantic", content="Sync me to cloud")
+        session.add(mem)
         await session.flush()
 
         outbox_entry2 = SyncOutbox(
-            entity_type="message",
-            entity_id=msg.id,
+            entity_type="memory",
+            entity_id=mem.id,
             action="CREATE",
-            payload={"content": msg.content},
+            payload={"content": mem.content},
             status="PENDING",
         )
         session.add(outbox_entry2)
@@ -125,47 +120,42 @@ async def test_sync03_sync04_atomic_outbox_generation_and_fifo_order(sync_db: Pa
         outbox_rows = list(result.scalars().all())
 
         assert len(outbox_rows) == 2
-        assert outbox_rows[0].entity_type == "conversation"
-        assert outbox_rows[1].entity_type == "message"
+        assert outbox_rows[0].entity_type == "preference"
+        assert outbox_rows[1].entity_type == "memory"
 
 
 @pytest.mark.asyncio
 async def test_sync15_cascade_deletion_integrity(sync_db: Path):
-    """SYNC-15: Deleting a conversation cascades deletion to its messages cleanly."""
+    """SYNC-15: Deleting a User cascades deletion to its Sessions and MemoryEntries cleanly."""
     async with get_session() as session:
         user = User(name="Cascade User")
         session.add(user)
         await session.flush()
+        user_id = user.id
 
-        db_sess = DBSession(user_id=user.id)
+        db_sess = DBSession(user_id=user_id)
         session.add(db_sess)
         await session.flush()
+        sess_id = db_sess.id
 
-        conv = Conversation(session_id=db_sess.id, summary="To Be Deleted")
-        session.add(conv)
+        mem = MemoryEntry(user_id=user_id, memory_type="semantic", content="Will be deleted")
+        session.add(mem)
         await session.flush()
-        conv_id = conv.id
+        mem_id = mem.id
 
-        msg = Message(conversation_id=conv_id, role="assistant", content="Will be deleted")
-        session.add(msg)
-        await session.flush()
-        msg_id = msg.id
-
-    # Verify created
     async with get_session() as session:
-        assert await session.get(Conversation, conv_id) is not None
-        assert await session.get(Message, msg_id) is not None
+        assert await session.get(DBSession, sess_id) is not None
+        assert await session.get(MemoryEntry, mem_id) is not None
 
-    # Delete conversation
     async with get_session() as session:
-        c = await session.get(Conversation, conv_id)
-        assert c is not None
-        await session.delete(c)
+        u = await session.get(User, user_id)
+        assert u is not None
+        await session.delete(u)
 
-    # Verify messages were cascaded
     async with get_session() as session:
-        assert await session.get(Conversation, conv_id) is None
-        assert await session.get(Message, msg_id) is None
+        assert await session.get(User, user_id) is None
+        assert await session.get(DBSession, sess_id) is None
+        assert await session.get(MemoryEntry, mem_id) is None
 
 
 

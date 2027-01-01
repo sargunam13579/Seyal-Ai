@@ -74,9 +74,9 @@ class LLMOllamaSettings(BaseSettings):
 
 class LLMSettings(BaseSettings):
     default_provider: str = "gemini"
-    fast_model: str = "gemini-flash-lite-latest"
-    smart_model: str = "gemini-flash-lite-latest"
-    vision_model: str = "gemini-flash-lite-latest"
+    fast_model: str = "gemini-3.1-flash-lite"
+    smart_model: str = "gemini-3.1-flash-lite"
+    vision_model: str = "gemini-3.1-flash-lite"
     local_model: str = "llama3"
     temperature: float = 0.7
     max_tokens: int = 4096
@@ -99,13 +99,14 @@ class VoiceSTTSettings(BaseSettings):
 class VoiceTTSSettings(BaseSettings):
     voice: str = "auto"
     speed: float = 1.0
-    fallback_voice: str = ""  # pyttsx3 voice ID (auto-detected if empty)
+    fallback_voice: str = ""  # pyttsx3 / WinRT voice ID (auto-detected if empty)
+    emotion_enabled: bool = True  # Emotion-aware TTS prosody (rate & pitch)
 
 
 class VoiceVADSettings(BaseSettings):
     threshold: float = 0.5  # Silero confidence threshold
     min_speech_ms: int = 250  # Minimum speech duration to trigger
-    energy_threshold: int = 300  # Energy pre-filter threshold
+    energy_threshold: int = 240  # Energy pre-filter threshold
 
 
 class VoiceSettings(BaseSettings):
@@ -117,6 +118,8 @@ class VoiceSettings(BaseSettings):
     silence_threshold_ms: int = 800
     sample_rate: int = 16000
     interrupt_enabled: bool = True
+    auto_listen: bool = True
+    auto_voice_response: bool = True
     language: str = "auto"
     supported_languages: list[str] = Field(
         default_factory=lambda: ["auto", "ta-IN", "en-IN", "en-US", "hi-IN"],
@@ -131,7 +134,7 @@ class MemorySettings(BaseSettings):
     working_memory_max_turns: int = 20
     short_term_retention_hours: int = 168
     consolidation_interval_minutes: int = 60
-    embedding_model: str = "all-MiniLM-L6-v2"
+    embedding_model: str = "gemini_text_embedding_004"
     max_retrieval_results: int = 10
 
 
@@ -141,8 +144,8 @@ class DatabaseSettings(BaseSettings):
 
 
 class VectorStoreSettings(BaseSettings):
-    provider: str = "chromadb"
-    persist_directory: str = "~/.seyal_ai/chromadb"
+    provider: str = "local_semantic"
+    persist_directory: str = "~/.seyal_ai"
     collection_name: str = "seyal_memory"
 
 
@@ -159,7 +162,7 @@ class SecuritySettings(BaseSettings):
     session_timeout_minutes: int = 30
     max_high_risk_per_minute: int = 5
     audit_enabled: bool = True
-    encryption_enabled: bool = False
+    encryption_enabled: bool = True
     permissions: SecurityPermissionSettings = Field(default_factory=SecurityPermissionSettings)
     # Supabase Auth
     supabase_url: str = ""
@@ -170,7 +173,7 @@ class SecuritySettings(BaseSettings):
 
 class LaptopAgentSettings(BaseSettings):
     enabled: bool = True
-    allowed_directories: list[str] = Field(default_factory=lambda: ["~", "C:/Users"])
+    allowed_directories: list[str] = Field(default_factory=lambda: ["~"])
     browser: str = "chromium"
     screenshot_format: str = "png"
 
@@ -198,7 +201,17 @@ class UISettings(BaseSettings):
 class APISettings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
-    cors_origins: list[str] = Field(default_factory=lambda: ["*"])
+    cors_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "app://.",
+        ]
+    )
     api_prefix: str = "/api"
 
 

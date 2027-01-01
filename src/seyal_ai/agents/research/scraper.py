@@ -1,17 +1,17 @@
-"""Seyal AI — Autonomous Research Agent: Minimal SSRF-guarded scraper skeleton.
-
-This file is intentionally minimal and will be expanded over subsequent commits.
-Only the foundational pieces are included here; trafilatura-based extraction,
-concurrent scraping, and PDF chunking will be added in later commits.
-"""
+"""Seyal AI — Autonomous Research Agent: SSRF-guarded scraper & rate limiter."""
 
 from __future__ import annotations
 
 import asyncio
+import html
 import random
 import re
 import time
+from typing import Any
 
+import httpx
+
+from seyal_ai.agents.browser.ssrf import SSRFGuard
 from seyal_ai.utils.logging import get_logger
 
 log = get_logger("research.scraper")
@@ -24,6 +24,7 @@ def _is_blocked_host(url: str) -> bool:
     """Return True if the URL targets a private/metadata endpoint."""
     try:
         from urllib.parse import urlparse
+
         host = urlparse(url).hostname
         if not host:
             return True
@@ -37,7 +38,15 @@ def _is_blocked_host(url: str) -> bool:
     return False
 
 
-# --- Rate Limiter (token bucket) ---
+def extract_clean_text(raw_html: str, max_chars: int = 8000) -> str:
+    """Strip HTML tags/scripts/styles and normalize readable text."""
+    cleaned = re.sub(r"(?is)<(script|style|noscript).*?>.*?</\1>", " ", raw_html)
+    cleaned = re.sub(r"(?s)<[^>]+>", " ", cleaned)
+    cleaned = html.unescape(cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:max_chars]
+
+
 class RateLimiter:
     """Per-host rate limiter. Callers should await retry_after() on 429."""
 
@@ -73,3 +82,30 @@ class RateLimiter:
             sleep = base + jitter
             return sleep, True
         return 0.0, False
+
+
+async def fetch_and_extract(
+    url: str,
+    limiter: RateLimiter | None = None,
+    timeout_seconds: float = 10.0,
+) -> dict[str, Any]:
+    """Fetch an HTTP/HTTPS URL safely (SSRF-guarded) and extract readable text."""
+    if _is_blocked_host(url):
+        raise ValueError(f"Blocked unsafe host in URL: {url}")
+
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Unsupported or invalid URL: {url}")
+
+    SSRFGuard.resolve_and_verify(parsed.hostname, port=parsed.port or (443 if parsed.scheme == "https" else 80))
+
+    if limiter is not None:
+        await limiter.acquire()
+
+    async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False) as client:
+        resp = await client.get(url, headers={"User-Agent": "Seyal-AI-Research/1.0"})
+        resp.raise_for_status()
+        text = extract_clean_text(resp.text)
+        return {"url": url, "status_code": resp.status_code, "text": text}

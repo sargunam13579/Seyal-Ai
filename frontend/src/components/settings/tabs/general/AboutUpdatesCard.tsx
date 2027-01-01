@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 
 interface AboutUpdatesCardProps {
+  appVersion: string;
   onExportHealthReport: () => void;
   isCheckingUpdate: boolean;
   onCheckUpdate: () => void;
@@ -24,6 +25,7 @@ interface AboutUpdatesCardProps {
 }
 
 export const AboutUpdatesCard: React.FC<AboutUpdatesCardProps> = ({
+  appVersion,
   onExportHealthReport,
   isCheckingUpdate,
   onCheckUpdate,
@@ -66,13 +68,13 @@ export const AboutUpdatesCard: React.FC<AboutUpdatesCardProps> = ({
           <div>
             <span className="text-[11px] text-slate-400">Installed Version</span>
             <div className="text-sm font-bold text-white font-mono mt-0.5 flex items-center gap-2">
-              <span>Seyal AI v1.4.2 Sovereign Edition</span>
+              <span>Seyal AI v{appVersion}</span>
               <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                Latest
+                Installed
               </span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Built with Electron 30, React 19, Vite, and Python FastAPI
+              Built with Electron 31, React 19, Vite, and Python FastAPI
             </p>
           </div>
 
@@ -145,7 +147,7 @@ export const AboutUpdatesCard: React.FC<AboutUpdatesCardProps> = ({
         >
           <div className="flex items-center gap-2">
             <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-            <span>What's New in Sovereign Edition v1.4.2</span>
+            <span>What&apos;s New in Seyal AI v{appVersion}</span>
           </div>
           {showChangelog ? (
             <ChevronUp className="w-4 h-4 text-slate-400" />
@@ -198,7 +200,7 @@ export const AboutUpdatesCard: React.FC<AboutUpdatesCardProps> = ({
         <span className="text-slate-700">•</span>
         <span className="text-slate-500">License: MIT Open Source</span>
         <span className="text-slate-700">•</span>
-        <span className="text-slate-500">Build: 2026.10-release</span>
+        <span className="text-slate-500">Version: v{appVersion}</span>
       </div>
     </div>
   );

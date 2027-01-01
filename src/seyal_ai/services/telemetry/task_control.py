@@ -86,12 +86,14 @@ class TaskControlTelemetryMixin:
             return False, f"Failed to cancel task: {e}"
 
     def clear_completed_tasks(self) -> tuple[bool, str]:
-        """Clear completed tasks from task manager history in < 5ms."""
+        """Clear finished tasks from task manager & telemetry hub without touching running tasks."""
         try:
             from seyal_ai.api.routes.tasks import get_task_manager
+            from seyal_ai.core.telemetry_hub import TelemetryHub
+
             task_mgr = get_task_manager()
-            purged = task_mgr.cleanup_expired_tasks(max_age_days=0)
-            return True, f"Cleared {purged} completed tasks from task manager."
+            purged = task_mgr.purge_finished_tasks() + TelemetryHub.get_instance().purge_finished_tasks()
+            return True, f"Cleared {purged} finished tasks from task manager."
         except Exception as e:
             return False, f"Failed to clear tasks: {e}"
 

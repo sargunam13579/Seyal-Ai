@@ -21,6 +21,9 @@ export const voiceApi = {
     tts_voice?: string;
     tts_speed?: number;
     language?: string;
+    interrupt_enabled?: boolean;
+    auto_listen?: boolean;
+    auto_voice_response?: boolean;
   }): Promise<VoiceConfigResponse> {
     const { data } = await apiClient.put<VoiceConfigResponse>('/voice/config', update);
     return data;

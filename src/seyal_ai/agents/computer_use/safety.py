@@ -111,7 +111,16 @@ class SafetyGuardsMixin:
         # Pre-flight check against Safety Guardrails (Protected apps, sensitive directories, etc.)
         try:
             from seyal_ai.security.guardrails import get_safety_guardrails
-            is_safe, safety_reason = get_safety_guardrails().check_action_safety(action)
+
+            settings = getattr(self, "_settings", None)
+            safety_path = (
+                settings.resolved_data_dir / "safety.json"
+                if settings is not None and hasattr(settings, "resolved_data_dir")
+                else None
+            )
+            is_safe, safety_reason = get_safety_guardrails(
+                storage_path=safety_path
+            ).check_action_safety(action)
             if not is_safe:
                 return False, safety_reason
         except Exception as guard_err:

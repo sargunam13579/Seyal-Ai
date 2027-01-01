@@ -5,6 +5,8 @@ interface GranularCachePruningCardProps {
   visionSize: number;
   audioSize: number;
   logsSize: number;
+  visionBytes?: number;
+  audioBytes?: number;
   isCleaningStorage: boolean;
   onCleanTempStorage: (type: 'vision' | 'audio' | 'logs' | 'vacuum' | 'all') => void;
 }
@@ -13,9 +15,13 @@ export const GranularCachePruningCard: React.FC<GranularCachePruningCardProps> =
   visionSize,
   audioSize,
   logsSize,
+  visionBytes = 0,
+  audioBytes = 0,
   isCleaningStorage,
   onCleanTempStorage,
 }) => {
+  const hasVision = visionBytes > 0 || visionSize > 0;
+  const hasAudio = audioBytes > 0 || audioSize > 0;
   return (
     <div className="p-5 rounded-2xl bg-slate-900/70 border border-slate-800/80 shadow-sm space-y-4">
       <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
@@ -44,9 +50,9 @@ export const GranularCachePruningCard: React.FC<GranularCachePruningCardProps> =
           </div>
           <button
             type="button"
-            disabled={isCleaningStorage || visionSize === 0}
+            disabled={isCleaningStorage || !hasVision}
             onClick={() => onCleanTempStorage('vision')}
-            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition-all disabled:opacity-40"
+            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition-all disabled:opacity-40 cursor-pointer"
           >
             Clear Snapshots
           </button>
@@ -65,9 +71,9 @@ export const GranularCachePruningCard: React.FC<GranularCachePruningCardProps> =
           </div>
           <button
             type="button"
-            disabled={isCleaningStorage || audioSize === 0}
+            disabled={isCleaningStorage || !hasAudio}
             onClick={() => onCleanTempStorage('audio')}
-            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition-all disabled:opacity-40"
+            className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white font-medium transition-all disabled:opacity-40 cursor-pointer"
           >
             Purge Audio
           </button>

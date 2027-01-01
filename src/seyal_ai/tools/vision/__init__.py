@@ -1,5 +1,6 @@
 """Seyal AI Vision Tools Package."""
 
+from seyal_ai.tools.vision.camera_tools import InspectCameraTool
 from seyal_ai.tools.vision.screen_tools import (
     ClickElementTool,
     DescribeScreenTool,
@@ -17,5 +18,6 @@ __all__ = [
     "TypeIntoElementTool",
     "ReadScreenTextTool",
     "GetActiveWindowTool",
+    "InspectCameraTool",
     "get_vision_tools",
 ]

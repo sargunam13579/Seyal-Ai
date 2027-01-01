@@ -16,7 +16,6 @@ from seyal_ai.api.schemas import ChatResetResponse, ChatResponse
 
 from .extractors import TEXT_EXTENSIONS, extract_file_content
 from .handlers import chat, reset_chat
-from .persistence import _persist_chat_turn
 from .stream import chat_stream
 
 router = APIRouter(tags=["chat"])
@@ -53,6 +52,5 @@ __all__ = [
     "chat_stream",
     "reset_chat",
     "extract_file_content",
-    "_persist_chat_turn",
     "TEXT_EXTENSIONS",
 ]

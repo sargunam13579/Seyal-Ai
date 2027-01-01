@@ -1,10 +1,6 @@
 import { apiClient, API_BASE } from './client';
 import { getAccessTokenSafe } from '../supabase';
-import type {
-  ChatResponse,
-  ConversationSummary,
-  ConversationDetail,
-} from '../../types';
+import type { ChatResponse } from '../../types';
 
 export const chatApi = {
   // Chat & Conversation
@@ -73,11 +69,14 @@ export const chatApi = {
     });
 
     if (!response.ok) {
-      console.warn(`[api] /chat/stream returned ${response.status}, using graceful fallback`);
-      const fallbackMsg = "Hello! I am Seyal AI, your desktop assistant. I am ready to converse and assist you with your tasks.";
-      onChunk?.(fallbackMsg);
-      onDone?.(conversationId || 'local-fallback', fallbackMsg);
-      return fallbackMsg;
+      let detail = `Server returned HTTP ${response.status}`;
+      try {
+        const errBody = await response.json();
+        detail = errBody?.detail || errBody?.message || detail;
+      } catch {
+        // ignore non-JSON error body
+      }
+      throw new Error(detail);
     }
 
     const reader = response.body?.getReader();
@@ -124,71 +123,10 @@ export const chatApi = {
     return fullText;
   },
 
-  async resetChat(): Promise<{ message: string }> {
-    const { data } = await apiClient.post<{ message: string }>('/chat/reset');
-    return data;
-  },
-
-  async listConversations(page = 1, pageSize = 25, query?: string): Promise<{
-    conversations: ConversationSummary[];
-    total: number;
-    page: number;
-    page_size: number;
-  }> {
-    const params: Record<string, any> = { page, page_size: pageSize };
-    if (query && query.trim()) {
-      params.query = query.trim();
-    }
-    const { data } = await apiClient.get('/conversations', { params });
-    return data;
-  },
-
-  async getConversation(conversationId: string): Promise<ConversationDetail> {
-    const { data } = await apiClient.get<ConversationDetail>(`/conversations/${encodeURIComponent(conversationId)}`);
-    return data;
-  },
-
-  async exportConversation(conversationId: string, format: 'markdown' | 'json' | 'text' = 'markdown'): Promise<Blob> {
-    const response = await apiClient.get(`/conversations/${encodeURIComponent(conversationId)}/export`, {
-      params: { format },
-      responseType: 'blob',
+  async resetChat(conversationId?: string): Promise<{ message: string }> {
+    const { data } = await apiClient.post<{ message: string }>('/chat/reset', null, {
+      params: conversationId ? { conversation_id: conversationId } : undefined,
     });
-    return response.data;
-  },
-
-  async getConversationOverview(conversationId: string): Promise<{ overview: string }> {
-    const { data } = await apiClient.get<{ overview: string }>(`/conversations/${encodeURIComponent(conversationId)}/overview`);
-    return data;
-  },
-
-  async deleteConversation(conversationId: string): Promise<{ message: string; deleted_id: string }> {
-    const { data } = await apiClient.delete(`/conversations/${encodeURIComponent(conversationId)}`);
-    return data;
-  },
-
-  async batchDeleteConversations(conversationIds: string[]): Promise<{ message: string; deleted_count: number; deleted_ids: string[] }> {
-    const { data } = await apiClient.post('/conversations/batch-delete', {
-      conversation_ids: conversationIds,
-    });
-    return data;
-  },
-
-  async purgeAllConversations(): Promise<{ success: boolean; message: string }> {
-    const { data } = await apiClient.delete('/conversations');
-    return data;
-  },
-
-  async updateConversation(conversationId: string, summary: string): Promise<ConversationSummary> {
-    const { data } = await apiClient.patch<ConversationSummary>(`/conversations/${encodeURIComponent(conversationId)}`, {
-      summary,
-    });
-    return data;
-  },
-
-  async generateDynamicTitle(conversationId: string, force = false): Promise<ConversationSummary> {
-    const { data } = await apiClient.post<ConversationSummary>(
-      `/conversations/${encodeURIComponent(conversationId)}/dynamic-title?force=${force}`
-    );
     return data;
   },
 };

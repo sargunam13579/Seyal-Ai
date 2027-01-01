@@ -6,10 +6,9 @@ Request and response models for the REST API endpoints.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------------------------
 # Chat
@@ -47,90 +46,6 @@ class ChatResetResponse(BaseModel):
     """Response from the chat reset endpoint."""
 
     message: str = "Conversation reset successfully."
-
-
-# ---------------------------------------------------------------------------
-# Conversations
-# ---------------------------------------------------------------------------
-
-
-class MessageSchema(BaseModel):
-    """A single message in a conversation."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    role: str
-    content: str
-    timestamp: datetime
-    model_used: str | None = None
-    latency_ms: int | None = None
-    tool_calls: list[ToolCallInfo] = Field(default_factory=list)
-
-
-class MessageEditRequest(BaseModel):
-    """Request body for editing an existing message in a conversation."""
-
-    content: str = Field(..., min_length=1, description="The updated text content of the message.")
-
-
-class ConversationSummary(BaseModel):
-    """Summary of a conversation for listing."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    summary: str | None = None
-    created_at: datetime
-    message_count: int = 0
-
-
-class ConversationDetail(BaseModel):
-    """Full conversation with messages."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    id: str
-    summary: str | None = None
-    created_at: datetime
-    messages: list[MessageSchema] = Field(default_factory=list)
-
-
-class ConversationListResponse(BaseModel):
-    """Paginated list of conversations."""
-
-    conversations: list[ConversationSummary]
-    total: int
-    page: int = 1
-    page_size: int = 20
-
-
-class DeleteResponse(BaseModel):
-    """Response for delete operations."""
-
-    message: str
-    deleted_id: str
-
-
-class ConversationUpdateRequest(BaseModel):
-    """Request to update a conversation."""
-
-    summary: str
-
-
-class BatchDeleteRequest(BaseModel):
-    """Request to batch delete conversations."""
-
-    conversation_ids: list[str]
-
-
-class BatchDeleteResponse(BaseModel):
-    """Response for batch delete operations."""
-
-    message: str
-    deleted_count: int
-    deleted_ids: list[str]
-
 
 
 # ---------------------------------------------------------------------------
@@ -195,6 +110,9 @@ class VoiceConfigResponse(BaseModel):
     tts_voice: str = ""
     tts_speed: float = 1.0
     interrupt_enabled: bool = True
+    auto_listen: bool = True
+    auto_voice_response: bool = True
+    emotion_enabled: bool = True
     vad_uses_silero: bool = False
 
 
@@ -203,11 +121,35 @@ class VoiceConfigUpdate(BaseModel):
 
     interaction_mode: str | None = Field(
         None,
-        description="voice_and_text | voice_only | text_only",
+        description="voice_and_text | voice_only | text_only | hands_free | push_to_talk",
     )
     tts_voice: str | None = Field(None, description="TTS voice identifier.")
     tts_speed: float | None = Field(None, ge=0.25, le=4.0, description="Speaking speed.")
     language: str | None = Field(None, description="Language code (e.g., en-US).")
+    interrupt_enabled: bool | None = Field(
+        None,
+        description="Enable instant acoustic barge-in interruption while AI is speaking.",
+    )
+    auto_listen: bool | None = Field(
+        None,
+        description="Enable continuous hands-free VAD listening (False = Push-to-Talk).",
+    )
+    auto_voice_response: bool | None = Field(
+        None,
+        description="Automatically synthesize audio readout for assistant replies.",
+    )
+    stt_provider: str | None = Field(
+        None,
+        description="STT provider: multilingual_gemini | google_web | faster_whisper | vosk | whisper.",
+    )
+    tts_provider: str | None = Field(
+        None,
+        description="TTS provider: edge | winrt | piper | pyttsx3 | kokoro.",
+    )
+    emotion_enabled: bool | None = Field(
+        None,
+        description="Enable emotion-aware TTS prosody (rate & pitch adjustments).",
+    )
 
 
 class VoiceStatusResponse(BaseModel):

@@ -137,8 +137,8 @@ class PromptsMixin:
 
     async def _build_conversational_telemetry_prompt(self) -> str:
         """
-        Build verified local desktop telemetry (sidebar chats + installed apps) for conversational queries.
-        Universal Multilingual Design: Cached for 60s in RAM to eliminate database/disk roundtrips.
+        Build verified local desktop telemetry (installed apps + long-term memory) for conversational queries.
+        Universal Multilingual Design: Cached for 60s in RAM to eliminate disk roundtrips.
         """
         now = time.time()
         cached = getattr(self, "_telemetry_cache", None)
@@ -146,28 +146,6 @@ class PromptsMixin:
             return cached[1]
 
         blocks = []
-        try:
-            from seyal_ai.database.engine import get_session
-            from seyal_ai.database.repositories.conversation import ConversationRepository
-            async with get_session() as db_session:
-                repo = ConversationRepository(db_session)
-                all_convs, _ = await repo.list_conversations(offset=0, limit=200)
-                if all_convs:
-                    agent_convs = [c for c in all_convs if (c.summary or "").startswith("[Computer-Use]")]
-                    simple_convs = [c for c in all_convs if not (c.summary or "").startswith("[Computer-Use]")]
-
-                    agent_titles = [c.summary.replace("[Computer-Use]", "").strip() for c in agent_convs if c.summary]
-                    simple_titles = [c.summary.strip() for c in simple_convs if c.summary]
-
-                    blocks.append(
-                        f"SAVED SESSIONS IN USER'S SIDEBAR:\n"
-                        f"- Active Mode (Conversational Computer-Use Agent): {len(agent_titles)} total chats.\n"
-                        f"  Recent titles: {json.dumps(agent_titles[:35], ensure_ascii=False)}\n"
-                        f"- Secondary Mode (Simple Chatbot): {len(simple_titles)} total chats.\n"
-                        f"  Recent titles: {json.dumps(simple_titles[:20], ensure_ascii=False)}"
-                    )
-        except Exception as db_err:
-            log.debug("Session list retrieval notice: %s", db_err)
 
         try:
             from seyal_ai.services.awareness import get_awareness_service
@@ -209,13 +187,19 @@ class PromptsMixin:
             log.debug("Memory telemetry notice: %s", mem_err)
 
         try:
-            from seyal_ai.services.user_knowledge_service import user_knowledge_service
-            uk = user_knowledge_service.get_user_knowledge()
-            if uk:
-                facts = [f"- {k}: {v}" for k, v in uk.items()]
+            from seyal_ai.services.user_knowledge_service import get_user_knowledge_service
+
+            settings = getattr(self, "_settings", None)
+            hub_path = (
+                settings.resolved_data_dir / "user_knowledge_hub.json"
+                if settings is not None and hasattr(settings, "resolved_data_dir")
+                else None
+            )
+            hub_ctx = get_user_knowledge_service(storage_path=hub_path).get_knowledge_context()
+            if hub_ctx:
                 blocks.append(
-                    "USER KNOWLEDGE VAULT (EXPLICIT USER PROFILE FACTS):\n"
-                    + "\n".join(facts)
+                    "USER KNOWLEDGE VAULT, ACTIVE STANDING RULES & PENDING REMINDERS:\n"
+                    + hub_ctx
                 )
         except Exception as uk_err:
             log.debug("User knowledge retrieval notice: %s", uk_err)
@@ -274,3 +258,20 @@ class PromptsMixin:
 
         from seyal_ai.llm.prompts.language_guardrail import build_language_guardrail_prompt
         return build_language_guardrail_prompt(current_input=current_input)
+
+    def _build_personalization_prompt(self) -> str:
+        """Fetch live user personalization directives (tone, proactivity, language mirroring, custom instructions)."""
+        try:
+            from seyal_ai.personalization import get_personalization_manager
+
+            settings = getattr(self, "_settings", None)
+            storage_path = (
+                settings.resolved_data_dir / "personalization.json"
+                if settings is not None and hasattr(settings, "resolved_data_dir")
+                else None
+            )
+            snippet = get_personalization_manager(storage_path=storage_path).get_system_prompt_snippet()
+            return f"\n\n{snippet}" if snippet else ""
+        except Exception as err:
+            log.debug("Personalization prompt lookup notice: %s", err)
+            return ""

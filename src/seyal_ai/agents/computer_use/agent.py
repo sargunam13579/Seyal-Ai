@@ -10,8 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Any
 
 from seyal_ai.agents.computer_use.actions import ComputerActionExecutor
+from seyal_ai.agents.computer_use.control_config import (
+    get_active_computer_control_config,
+)
 from seyal_ai.agents.computer_use.conversation import ConversationalQueriesMixin
 from seyal_ai.agents.computer_use.decomposition import (
     decompose_user_intents,
@@ -75,6 +79,7 @@ class ConversationalComputerUseAgent(
         event_bus: EventBus | None = None,
         settings: SeyalAiSettings | None = None,
         max_steps: int = 25,
+        orchestrator: Any | None = None,
     ) -> None:
         self._router = router or ModelRouter()
         self._grounding = grounding or VisualGroundingEngine()
@@ -83,6 +88,7 @@ class ConversationalComputerUseAgent(
         self._event_bus = event_bus or get_event_bus()
         self._settings = settings or get_settings()
         self._max_steps = max_steps
+        self._orchestrator = orchestrator
 
         self._status = AgentStatus.IDLE
         self._is_task_running = False
@@ -95,6 +101,16 @@ class ConversationalComputerUseAgent(
         self._current_task: str = ""
         self._telemetry_cache: tuple[float, str] | None = None
         self._lang_cache: tuple[float, str] | None = None
+        self.control_config: dict[str, object] = get_active_computer_control_config(self._settings)
+        self.apply_control_config(self.control_config)
+
+    def apply_control_config(self, config: dict[str, object]) -> None:
+        """Apply live computer control settings across executor and grounding engine."""
+        self.control_config = dict(config)
+        if hasattr(self._executor, "apply_control_config"):
+            self._executor.apply_control_config(self.control_config)
+        if hasattr(self._grounding, "apply_control_config"):
+            self._grounding.apply_control_config(self.control_config)
 
     @property
     def status(self) -> AgentStatus:
@@ -113,6 +129,14 @@ class ConversationalComputerUseAgent(
         log.warning("Computer-Use stop requested by user or system kill switch.")
         self._stop_requested = True
         self._status = AgentStatus.STOPPED
+
+    def reset_session(self) -> None:
+        """Clear temporary In-RAM conversational history and cached step state."""
+        self._convo_history.clear()
+        self._history.clear()
+        self._telemetry_cache = None
+        self._current_task = ""
+        log.info("Computer-Use agent temporary In-RAM session cleared.")
 
     async def steer(self, instruction: str | SteeringInstruction) -> None:
         """Inject conversational steering instruction while agent is operating."""
@@ -147,9 +171,16 @@ class ConversationalComputerUseAgent(
         log.info("Received steering instruction (pivot=%s): %s", self._pivot_requested, instruction_obj.instruction)
         await self._steering_queue.put(instruction_obj)
 
-    async def observe(self, tag_elements: bool = True) -> ScreenObservation:
-        """Observe and return current screen state with Set-of-Marks overlay."""
-        return await self._grounding.observe_screen(tag_elements=tag_elements)
+    async def observe(
+        self,
+        tag_elements: bool | None = None,
+        mask_sensitive: bool | None = None,
+    ) -> ScreenObservation:
+        """Observe and return current screen state with Set-of-Marks and sensitive masking."""
+        return await self._grounding.observe_screen(
+            tag_elements=tag_elements,
+            mask_sensitive=mask_sensitive,
+        )
 
 
 class ComputerUseAgent:
@@ -267,7 +298,7 @@ class ComputerUseAgent:
                 msg = f"Triggered hotkey combo: {request.keys}"
             elif act == "wait":
                 dur = max(0.0, min(request.duration_seconds, 60.0))
-                time.sleep(dur)
+                await asyncio.sleep(dur)
                 msg = f"Waited for {dur}s"
             elif act == "screenshot":
                 msg = "Captured screenshot observation"

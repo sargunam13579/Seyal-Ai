@@ -42,6 +42,7 @@ export function useAudioPlayback(options: UseAudioPlaybackOptions) {
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeAudioUrlRef = useRef<string | null>(null);
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speechWatchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isSpeakingRef = useRef<boolean>(false);
   const [isSpeechPaused, setIsSpeechPaused] = useState<boolean>(false);
   const isSpeechPausedRef = useRef<boolean>(false);
@@ -54,7 +55,12 @@ export function useAudioPlayback(options: UseAudioPlaybackOptions) {
       isSpeakingRef.current = false;
       isSpeechPausedRef.current = false;
       setIsSpeechPaused(false);
-      lastSpeechEndTimeRef.current = Date.now();
+      // On manual stop, clear echo cooldown so the user can speak immediately
+      lastSpeechEndTimeRef.current = reason === 'stop_request' ? 0 : Date.now();
+      if (speechWatchdogRef.current) {
+        clearTimeout(speechWatchdogRef.current);
+        speechWatchdogRef.current = null;
+      }
 
       // If speech was cancelled due to barge-in, immediately alert all registered view listeners
       if (reason && reason.includes('barge_in')) {
@@ -206,7 +212,7 @@ export function useAudioPlayback(options: UseAudioPlaybackOptions) {
       try {
         const synthPromise = api.synthesizeSpeech(cleanSpoken, chosenVoiceId, currentSpeed);
         const timeoutPromise = new Promise<Blob | null>((resolve) =>
-          setTimeout(() => resolve(null), 12000)
+          setTimeout(() => resolve(null), 3000)
         );
         const blob = await Promise.race([synthPromise, timeoutPromise]);
         if (blob && blob.size > 100) {
@@ -292,8 +298,15 @@ export function useAudioPlayback(options: UseAudioPlaybackOptions) {
       sendAssistantSpeaking(true);
 
       const rawWords = text.trim().split(/\s+/);
+      let completed = false;
 
       const handleSpeechComplete = () => {
+        if (completed) return;
+        completed = true;
+        if (speechWatchdogRef.current) {
+          clearTimeout(speechWatchdogRef.current);
+          speechWatchdogRef.current = null;
+        }
         isSpeakingRef.current = false;
         lastSpeechEndTimeRef.current = Date.now();
 
@@ -343,7 +356,7 @@ export function useAudioPlayback(options: UseAudioPlaybackOptions) {
         let audioBlob: Blob | null =
           preloadedAudioBlob && preloadedAudioBlob.size > 100 ? preloadedAudioBlob : null;
 
-        if (!audioBlob) {
+        if (!audioBlob && preloadedAudioBlob === undefined) {
           try {
             const synthPromise = api.synthesizeSpeech(cleanSpoken, chosenVoiceId, currentSpeed);
             const timeoutPromise = new Promise<Blob | null>((resolve) =>
@@ -431,18 +444,10 @@ export function useAudioPlayback(options: UseAudioPlaybackOptions) {
           } catch (playErr: any) {
             if (playErr?.name === 'NotAllowedError') {
               console.log(
-                '[TTS] Autoplay policy prevented playback until user interaction — queueing playback on first gesture'
+                '[TTS] Autoplay policy prevented playback before user interaction — releasing speaking lock immediately'
               );
-              const onGesture = () => {
-                audio.play().catch(() => {});
-                window.removeEventListener('click', onGesture);
-                window.removeEventListener('keydown', onGesture);
-                window.removeEventListener('pointerdown', onGesture);
-              };
-              window.addEventListener('click', onGesture, { once: true });
-              window.addEventListener('keydown', onGesture, { once: true });
-              window.addEventListener('pointerdown', onGesture, { once: true });
               backendSuccess = true;
+              handleSpeechComplete();
             } else {
               throw playErr;
             }
@@ -576,6 +581,21 @@ export function useAudioPlayback(options: UseAudioPlaybackOptions) {
             isSpeakingRef.current = true;
             setVoiceState('speaking');
 
+            // Safety watchdog so a dropped Electron/Chromium onend event never freezes the TTS queue
+            if (speechWatchdogRef.current) {
+              clearTimeout(speechWatchdogRef.current);
+            }
+            const watchdogMs = Math.max(4500, rawWords.length * 750);
+            speechWatchdogRef.current = setTimeout(() => {
+              console.warn(`[TTS WATCHDOG] WebSpeech onend did not fire within ${watchdogMs}ms — advancing queue`);
+              try {
+                window.speechSynthesis.cancel();
+              } catch {
+                // ignore
+              }
+              handleSpeechComplete();
+            }, watchdogMs);
+
             window.speechSynthesis.speak(utterance);
           } catch (err) {
             console.warn('Speech synthesis error:', err);
@@ -610,13 +630,18 @@ export function useAudioPlayback(options: UseAudioPlaybackOptions) {
   );
 
   const speakInstant = useCallback(
-    (text: string, onEnd?: () => void, onProgress?: (revealedText: string) => void) => {
+    (
+      text: string,
+      onEnd?: () => void,
+      onProgress?: (revealedText: string) => void,
+      overrideVoiceId?: string
+    ) => {
       if (!text || !text.trim()) {
         if (onEnd) onEnd();
         return;
       }
       const turnId = getNextTurnId();
-      speakAssistantResponse(text, turnId, onEnd, undefined, onProgress);
+      speakAssistantResponse(text, turnId, onEnd, undefined, onProgress, overrideVoiceId);
     },
     [getNextTurnId, speakAssistantResponse]
   );

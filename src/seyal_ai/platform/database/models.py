@@ -93,115 +93,12 @@ class Session(Base):
 
     # Relationships
     user: Mapped[User] = relationship(back_populates="sessions")
-    conversations: Mapped[list[Conversation]] = relationship(
-        back_populates="session", cascade="all, delete-orphan"
-    )
     audit_logs: Mapped[list[AuditLog]] = relationship(
         back_populates="session", cascade="all, delete-orphan"
     )
 
     def __repr__(self) -> str:
         return f"<Session(id={self.id!r}, user={self.user_id!r})>"
-
-
-# ---------------------------------------------------------------------------
-# Conversation
-# ---------------------------------------------------------------------------
-
-
-class Conversation(Base):
-    __tablename__ = "conversations"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
-    session_id: Mapped[str] = mapped_column(ForeignKey("sessions.id"), nullable=False)
-    summary: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-
-    # Relationships
-    session: Mapped[Session] = relationship(back_populates="conversations")
-    messages: Mapped[list[Message]] = relationship(
-        back_populates="conversation", cascade="all, delete-orphan"
-    )
-
-    def __repr__(self) -> str:
-        return f"<Conversation(id={self.id!r})>"
-
-
-# ---------------------------------------------------------------------------
-# Message
-# ---------------------------------------------------------------------------
-
-
-class Message(Base):
-    __tablename__ = "messages"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
-    conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), nullable=False, index=True)
-    role: Mapped[str] = mapped_column(String(20), nullable=False)  # user, assistant, system, tool
-    content: Mapped[str] = mapped_column(Text, nullable=False)
-    timestamp: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, index=True)
-    model_used: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
-
-    # Relationships
-    conversation: Mapped[Conversation] = relationship(back_populates="messages")
-    tool_calls: Mapped[list[ToolCall]] = relationship(
-        back_populates="message", cascade="all, delete-orphan"
-    )
-
-    def __repr__(self) -> str:
-        return f"<Message(id={self.id!r}, role={self.role!r})>"
-
-
-# ---------------------------------------------------------------------------
-# Tool Call
-# ---------------------------------------------------------------------------
-
-
-class ToolCall(Base):
-    __tablename__ = "tool_calls"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
-    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id"), nullable=False)
-    tool_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    parameters: Mapped[dict] = mapped_column(JSON, default=dict)
-    status: Mapped[str] = mapped_column(
-        String(20), default="pending"
-    )  # pending, running, success, error
-    risk_level: Mapped[str] = mapped_column(String(20), default="low")
-    user_approved: Mapped[bool] = mapped_column(Boolean, default=False)
-    started_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime)
-
-    # Relationships
-    message: Mapped[Message] = relationship(back_populates="tool_calls")
-    results: Mapped[list[ToolResult]] = relationship(
-        back_populates="tool_call", cascade="all, delete-orphan"
-    )
-
-    def __repr__(self) -> str:
-        return f"<ToolCall(id={self.id!r}, tool={self.tool_name!r}, status={self.status!r})>"
-
-
-# ---------------------------------------------------------------------------
-# Tool Result
-# ---------------------------------------------------------------------------
-
-
-class ToolResult(Base):
-    __tablename__ = "tool_results"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_new_id)
-    tool_call_id: Mapped[str] = mapped_column(ForeignKey("tool_calls.id"), nullable=False)
-    success: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    result_data: Mapped[dict | None] = mapped_column(JSON)
-    error_message: Mapped[str | None] = mapped_column(Text)
-
-    # Relationships
-    tool_call: Mapped[ToolCall] = relationship(back_populates="results")
-
-    def __repr__(self) -> str:
-        return f"<ToolResult(id={self.id!r}, success={self.success!r})>"
 
 
 # ---------------------------------------------------------------------------

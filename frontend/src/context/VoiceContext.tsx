@@ -12,6 +12,7 @@ import {
 import { useVoiceWebSocket } from './voice/useVoiceWebSocket';
 import { useAudioPlayback } from './voice/useAudioPlayback';
 import { useAudioRecorder } from './voice/useAudioRecorder';
+import { api } from '../services/api';
 
 export * from './voice/types';
 
@@ -20,7 +21,37 @@ const VoiceContext = createContext<VoiceContextType | undefined>(undefined);
 export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [voiceState, setVoiceState] = useState<VoiceStateType>('idle');
   const [voiceModeEnabled, setVoiceModeEnabledState] = useState<boolean>(false);
-  const [autoVoiceResponse, setAutoVoiceResponse] = useState<boolean>(true);
+  const [autoVoiceResponse, setAutoVoiceResponseState] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem('seyal_auto_voice_response');
+      return stored === null ? true : stored === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const setAutoVoiceResponse = useCallback((enabled: boolean) => {
+    setAutoVoiceResponseState(enabled);
+    try {
+      localStorage.setItem('seyal_auto_voice_response', String(enabled));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const [bargeInEnabled, setBargeInEnabledState] = useState<boolean>(() => {
+    try {
+      const stored = localStorage.getItem('seyal_barge_in_enabled');
+      // Speaker-safe default (false): prevents laptop speakers from self-interrupting Seyal's own voice.
+      // Users with headphones can opt into acoustic barge-in in Settings.
+      return stored === null ? false : stored === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const bargeInEnabledRef = useRef<boolean>(bargeInEnabled);
+  useEffect(() => {
+    bargeInEnabledRef.current = bargeInEnabled;
+  }, [bargeInEnabled]);
   const [recognitionLang, setRecognitionLangState] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const stored = localStorage.getItem('seyal_recognition_lang');
@@ -96,9 +127,11 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const [autoListen, setAutoListenState] = useState<boolean>(() => {
     try {
-      return localStorage.getItem('seyal_auto_listen') === 'true';
+      const stored = localStorage.getItem('seyal_auto_listen');
+      // Default to hands-free listening unless user explicitly turned it off
+      return stored === null ? true : stored === 'true';
     } catch {
-      return false;
+      return true;
     }
   });
   const autoListenRef = useRef<boolean>(autoListen);
@@ -212,7 +245,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (jsonMatch && jsonMatch[1] && jsonMatch[1].trim()) {
       cleanText = jsonMatch[1].trim();
     }
-    cleanText = cleanText.replace(/^[{\["']+|[}\]"'\s]+$/g, '').trim();
+    cleanText = cleanText.replace(/^[[{"']+|[}\]"'\s]+$/g, '').trim();
     if (!cleanText) return;
 
     // Filter out timestamp hallucinations
@@ -221,9 +254,9 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return;
     }
 
-    // Filter out common STT hallucination artifacts
+    // Filter out common STT subtitle metadata & silence marker artifacts
     if (
-      /^(subtitles? by|closed captions?|thank you for watching|amara\.org|subtitles created by|transcription by|captioning by|can you call|tamil news|இனி தான்)$/i.test(
+      /^(subtitles? by|closed captions?|thank you for watching|amara\.org|subtitles created by|transcription by|captioning by|\[?silence\]?|\[?no speech\]?)$/i.test(
         cleanText.trim()
       )
     ) {
@@ -291,7 +324,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       normInput &&
       normLast &&
       normInput === normLast &&
-      now - lastProcessedTranscriptRef.current.time < 2200
+      now - lastProcessedTranscriptRef.current.time < 3500
     ) {
       console.log('[VOICE] Ignoring duplicate normalized transcript:', cleanText);
       return;
@@ -338,9 +371,11 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Hook 1: Realtime Voice WebSocket
   const voiceWs = useVoiceWebSocket({
     recognitionLangRef,
+    bargeInEnabledRef,
     voiceModeEnabledRef,
     isRecognitionActiveRef,
     onBargeIn: () => {
+      if (!bargeInEnabledRef.current) return;
       playback.cancelCurrentSpeech('realtime_ws_barge_in');
       setIsUserSpeaking(true);
       setVoiceState('listening');
@@ -387,6 +422,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Hook 3: Audio Recorder (Web Audio VAD & linear PCM downsampling)
   const audioRecorder = useAudioRecorder({
     recognitionLangRef,
+    bargeInEnabledRef,
     isSpeakingRef: playback.isSpeakingRef,
     isProcessingRef,
     lastSpeechEndTimeRef: playback.lastSpeechEndTimeRef,
@@ -401,6 +437,16 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     onFinalTranscript: dispatchFinalTranscript,
     onError: (msg) => setError(msg),
+    onMicStateChange: (active) => {
+      if (active) {
+        isRecognitionActiveRef.current = true;
+        setError(null);
+        setVoiceState((prev) => (prev === 'speaking' || prev === 'processing' ? prev : 'listening'));
+      } else {
+        isRecognitionActiveRef.current = false;
+        setVoiceState((prev) => (prev === 'listening' ? 'idle' : prev));
+      }
+    },
     setInterimTranscript,
   });
 
@@ -411,7 +457,7 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (typeof window !== 'undefined') {
         localStorage.setItem('seyal_recognition_lang', lang);
       }
-      voiceWs.sendConfig(lang);
+      voiceWs.sendConfig(lang, bargeInEnabledRef.current);
       if (recognitionRef.current && isRecognitionActiveRef.current) {
         try {
           recognitionRef.current.abort();
@@ -419,6 +465,20 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           // ignore
         }
       }
+    },
+    [voiceWs]
+  );
+
+  const setBargeInEnabled = useCallback(
+    (enabled: boolean) => {
+      bargeInEnabledRef.current = enabled;
+      setBargeInEnabledState(enabled);
+      try {
+        localStorage.setItem('seyal_barge_in_enabled', String(enabled));
+      } catch {
+        // ignore
+      }
+      voiceWs.sendConfig(recognitionLangRef.current || 'auto', enabled);
     },
     [voiceWs]
   );
@@ -478,12 +538,16 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     isProcessingRef.current = false;
 
-    // 1. Start Hardware Microphone AudioContext VAD
+    // 1. Start Hardware Microphone AudioContext VAD + Realtime Backend WebSocket
     audioRecorder.startAudioVADRecorder();
 
-    // 2. Start Web Speech API Recognition in parallel for instant live interim words
+    // 2. In Electron, skip Chromium webkitSpeechRecognition (no Google Speech API key compiled in;
+    //    it always fires network/service-not-allowed errors). Hardware Mic + /api/voice/ws handles STT.
+    const isElectronRuntime =
+      typeof window !== 'undefined' && Boolean((window as any).electronAPI);
+
     const SpeechRecognition =
-      typeof window !== 'undefined'
+      !isElectronRuntime && typeof window !== 'undefined'
         ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
         : null;
 
@@ -576,6 +640,9 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           }
 
           if (playback.isSpeakingRef.current) {
+            if (!bargeInEnabledRef.current) {
+              return;
+            }
             const normalize = (t: string) =>
               t
                 .toLowerCase()
@@ -651,29 +718,46 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
         recognition.onerror = (event: any) => {
           console.log('[VOICE] Recognition notice / error:', event.error);
-          isRecognitionActiveRef.current = false;
+          const hasOrStartingHardwareMic = Boolean(
+            audioRecorder.isStartingMicRef.current ||
+              (audioRecorder.mediaStreamRef.current &&
+                audioRecorder.mediaStreamRef.current.getAudioTracks().some((t) => t.readyState === 'live'))
+          );
           if (event.error === 'not-allowed') {
             setError(
               'Microphone permission was denied. Please allow microphone access in your settings.'
             );
             setVoiceModeEnabled(false);
+            isRecognitionActiveRef.current = false;
+            setVoiceState('idle');
+            return;
           }
-          setVoiceState('idle');
+          // Keep listening state alive if hardware AudioRecorder mic is active or starting
+          if (!hasOrStartingHardwareMic && !voiceModeEnabledRef.current) {
+            isRecognitionActiveRef.current = false;
+            setVoiceState('idle');
+          }
         };
 
         recognition.onend = () => {
-          isRecognitionActiveRef.current = false;
-          setVoiceState(playback.isSpeakingRef.current ? 'speaking' : 'idle');
+          const hasOrStartingHardwareMic = Boolean(
+            audioRecorder.isStartingMicRef.current ||
+              (audioRecorder.mediaStreamRef.current &&
+                audioRecorder.mediaStreamRef.current.getAudioTracks().some((t) => t.readyState === 'live'))
+          );
+          if (!hasOrStartingHardwareMic && !voiceModeEnabledRef.current) {
+            isRecognitionActiveRef.current = false;
+            setVoiceState(playback.isSpeakingRef.current ? 'speaking' : 'idle');
+          }
         };
 
         recognition.start();
       } catch (err: any) {
-        isRecognitionActiveRef.current = false;
-        console.warn('Could not start recognition:', err);
+        console.warn('Could not start recognition (relying on hardware mic WebSocket):', err);
       }
     } else {
       isRecognitionActiveRef.current = true;
-      setVoiceState('listening');
+      setVoiceState((prev) => (prev === 'speaking' || prev === 'processing' ? prev : 'listening'));
     }
   }, [audioRecorder, dispatchFinalTranscript, playback, setInterimTranscript, setVoiceModeEnabled, voiceWs.voiceWsRef]);
 
@@ -706,21 +790,17 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [audioRecorder, voiceWs]);
 
   const toggleMute = useCallback(() => {
-    setIsMutedState((prev) => {
-      const next = !prev;
-      isMutedRef.current = next;
-      try {
-        localStorage.setItem('seyal_mic_muted', String(next));
-      } catch {}
-      if (next) {
-        stopListening();
-      } else {
-        if (autoListenRef.current && startContinuousListeningRef.current) {
-          startContinuousListeningRef.current();
-        }
-      }
-      return next;
-    });
+    const next = !isMutedRef.current;
+    isMutedRef.current = next;
+    setIsMutedState(next);
+    try {
+      localStorage.setItem('seyal_mic_muted', String(next));
+    } catch {}
+    if (next) {
+      stopListening();
+    } else if (autoListenRef.current && startContinuousListeningRef.current) {
+      startContinuousListeningRef.current();
+    }
   }, [stopListening]);
 
   const setIsMuted = useCallback(
@@ -758,15 +838,83 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   useEffect(() => {
-    if (autoListenRef.current && !isMutedRef.current) {
-      const timer = setTimeout(() => {
-        if (autoListenRef.current && !isMutedRef.current && startContinuousListeningRef.current) {
-          console.log('[VOICE] Initializing continuous listening on app load...');
-          startContinuousListeningRef.current();
+    let cancelled = false;
+    const initMicFromPermissions = async () => {
+      // Hydrate persisted voice settings from backend (single source of truth across restarts)
+      try {
+        const cfg = await api.getVoiceConfig().catch(() => null);
+        if (!cancelled && cfg) {
+          if (cfg.tts_voice && cfg.tts_voice !== 'auto') {
+            setSelectedVoiceName(cfg.tts_voice);
+          }
+          if (typeof cfg.tts_speed === 'number' && cfg.tts_speed >= 0.7 && cfg.tts_speed <= 1.3) {
+            setSpeechSpeed(cfg.tts_speed);
+          }
+          if (cfg.language) {
+            recognitionLangRef.current = cfg.language;
+            setRecognitionLangState(cfg.language);
+            try {
+              localStorage.setItem('seyal_recognition_lang', cfg.language);
+            } catch {}
+          }
+          if (typeof cfg.interrupt_enabled === 'boolean') {
+            let hasLocalPref = false;
+            try {
+              hasLocalPref = localStorage.getItem('seyal_barge_in_enabled') !== null;
+            } catch {}
+            if (hasLocalPref || cfg.interrupt_enabled === false) {
+              bargeInEnabledRef.current = cfg.interrupt_enabled;
+              setBargeInEnabledState(cfg.interrupt_enabled);
+              try {
+                localStorage.setItem('seyal_barge_in_enabled', String(cfg.interrupt_enabled));
+              } catch {}
+            }
+          }
+          if (typeof cfg.auto_listen === 'boolean') {
+            autoListenRef.current = cfg.auto_listen;
+            setAutoListenState(cfg.auto_listen);
+            try {
+              localStorage.setItem('seyal_auto_listen', String(cfg.auto_listen));
+            } catch {}
+          }
+          if (typeof cfg.auto_voice_response === 'boolean') {
+            setAutoVoiceResponse(cfg.auto_voice_response);
+          }
         }
-      }, 250);
-      return () => clearTimeout(timer);
-    }
+      } catch {
+        // Proceed with localStorage fallback if backend not yet ready
+      }
+
+      try {
+        const perms = await api.getPermissions().catch(() => null);
+        if (cancelled) return;
+        const micMode = perms?.microphone?.mode;
+        if (micMode === 'block') {
+          isMutedRef.current = true;
+          setIsMutedState(true);
+          stopListening();
+          return;
+        }
+        if (micMode === 'ask') {
+          return;
+        }
+      } catch {
+        // Proceed with local preference if permissions endpoint unavailable
+      }
+      if (!cancelled && autoListenRef.current && !isMutedRef.current && startContinuousListeningRef.current) {
+        console.log('[VOICE] Microphone permission allowed — starting laptop mic & realtime listening...');
+        startContinuousListeningRef.current();
+      }
+    };
+
+    const timer = setTimeout(() => {
+      void initMicFromPermissions();
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const startListeningLegacy = useCallback(
@@ -803,6 +951,8 @@ export const VoiceProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         autoListen,
         setAutoListen,
         autoVoiceResponse,
+        bargeInEnabled,
+        setBargeInEnabled,
         recognitionLang,
         setRecognitionLang,
         voiceStyle,

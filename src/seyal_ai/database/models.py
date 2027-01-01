@@ -13,19 +13,15 @@ from seyal_ai.platform.database import models as _canonical_models
 from seyal_ai.platform.database.models import (
     AuditLog,
     Base,
-    Conversation,
     Device,
     DeviceState,
     FencingTokenRecord,
     IdempotencyRecord,
     MemoryEntry,
-    Message,
     PermissionRule,
     Preference,
     Session,
     SyncOutbox,
-    ToolCall,
-    ToolResult,
     User,
 )
 
@@ -34,18 +30,14 @@ sys.modules.setdefault("seyal_ai.database.models", _canonical_models)
 __all__ = [
     "AuditLog",
     "Base",
-    "Conversation",
     "Device",
     "DeviceState",
     "FencingTokenRecord",
     "IdempotencyRecord",
     "MemoryEntry",
-    "Message",
     "PermissionRule",
     "Preference",
     "Session",
     "SyncOutbox",
-    "ToolCall",
-    "ToolResult",
     "User",
 ]

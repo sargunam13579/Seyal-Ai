@@ -9,19 +9,32 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import tempfile
 import time
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from seyal_ai.agents.computer_use.control_config import (
+    get_active_computer_control_config,
+)
+from seyal_ai.agents.computer_use.masking import (
+    REDACTED_SECRET_PLACEHOLDER,
+    SensitiveUIMasker,
+)
 from seyal_ai.agents.computer_use.protocol import Coordinate, ScreenObservation
 from seyal_ai.utils.logging import get_logger
 from seyal_ai.vision.capture import ScreenCaptureController
 from seyal_ai.vision.ocr import ScreenOCR
+from seyal_ai.vision.privacy import DEFAULT_SENSITIVE_APP_PATTERNS
 from seyal_ai.vision.ui_detector import UIElementDetector
 
 log = get_logger("agents.computer_use.grounding")
+
+_SENSITIVE_FIELD_RE = re.compile(
+    r"(?i)\b(?:password|passcode|otp|one[- ]time|cvv|cvc|pin\b|secret|api[_ -]?key|token|credit\s*card|card\s*number|ssn|bank\s*account)\b"
+)
 
 
 class VisualGroundingEngine:
@@ -36,24 +49,110 @@ class VisualGroundingEngine:
         self._capture = capture or ScreenCaptureController()
         self._detector = detector or UIElementDetector()
         self._ocr = ocr or ScreenOCR()
+        self._masker = SensitiveUIMasker()
 
-    async def observe_screen(self, tag_elements: bool = True) -> ScreenObservation:
-        """Capture screen and detect UI elements with optional Set-of-Marks visual overlay."""
+    def _sync_privacy_blacklist(self, blacklisted_apps: list[str] | None = None) -> None:
+        """Keep ScreenPrivacyManager sensitive patterns aligned with user's blacklistedApps."""
+        privacy = getattr(self._capture, "privacy", None)
+        if privacy is None or not hasattr(privacy, "sensitive_patterns"):
+            return
+        apps = blacklisted_apps if blacklisted_apps is not None else get_active_computer_control_config().get("blacklistedApps", [])
+        combined: list[str] = []
+        seen: set[str] = set()
+        for pat in [*DEFAULT_SENSITIVE_APP_PATTERNS, *(apps or [])]:
+            clean = str(pat or "").strip().lower()
+            if clean and clean not in seen:
+                seen.add(clean)
+                combined.append(clean)
+        privacy.sensitive_patterns = combined
+
+    def apply_control_config(self, config: dict[str, Any]) -> None:
+        """Sync runtime computer_control settings into grounding/privacy controller."""
+        self._sync_privacy_blacklist(config.get("blacklistedApps", []))
+
+    def _is_sensitive_element(self, item: dict[str, Any]) -> bool:
+        name = str(item.get("name") or "")
+        el_type = str(item.get("type") or "")
+        if self._masker.is_sensitive_control(el_type, name):
+            return True
+        return bool(_SENSITIVE_FIELD_RE.search(name) or _SENSITIVE_FIELD_RE.search(el_type))
+
+    async def _blur_sensitive_regions(
+        self,
+        image_path: str,
+        boxes: list[tuple[int, int, int, int]],
+        blur_entire_frame: bool = False,
+    ) -> str:
+        """Apply Gaussian blur to sensitive UI boxes (or entire frame for sensitive windows)."""
+        def _apply_blur() -> str:
+            with Image.open(image_path) as img:
+                sanitized = img.convert("RGB")
+                if blur_entire_frame:
+                    sanitized = sanitized.filter(ImageFilter.GaussianBlur(radius=22))
+                else:
+                    for x, y, w, h in boxes:
+                        if w <= 0 or h <= 0:
+                            continue
+                        left = max(0, int(x))
+                        top = max(0, int(y))
+                        right = min(sanitized.width, int(x + w))
+                        bottom = min(sanitized.height, int(y + h))
+                        if right > left and bottom > top:
+                            region = sanitized.crop((left, top, right, bottom))
+                            blurred = region.filter(ImageFilter.GaussianBlur(radius=16))
+                            sanitized.paste(blurred, (left, top, right, bottom))
+                tmp_dir = tempfile.gettempdir()
+                masked_path = os.path.join(tmp_dir, f"seyal_masked_{int(time.time() * 1000)}.jpg")
+                sanitized.save(masked_path, format="JPEG", quality=82)
+                return masked_path
+
+        return await asyncio.to_thread(_apply_blur)
+
+    async def observe_screen(
+        self,
+        tag_elements: bool | None = None,
+        mask_sensitive: bool | None = None,
+    ) -> ScreenObservation:
+        """Capture screen and detect UI elements with optional Set-of-Marks and sensitive-field masking."""
         timestamp = time.time()
         obs = ScreenObservation(timestamp=timestamp)
 
+        ctrl_cfg = get_active_computer_control_config()
+        effective_tag = bool(ctrl_cfg.get("somGroundingTags", True)) if tag_elements is None else bool(tag_elements)
+        effective_mask = bool(ctrl_cfg.get("maskSensitiveInputFields", True)) if mask_sensitive is None else bool(mask_sensitive)
+        self._sync_privacy_blacklist(ctrl_cfg.get("blacklistedApps", []))
+
         # 1. Screen Capture
         shot = await self._capture.capture()
+        if shot.active_window:
+            obs.active_window = shot.active_window.title
+        if not shot.success:
+            obs.blocked = True
+            obs.error = shot.error or "Screen capture blocked by privacy guardrail."
+            obs.screen_width = 0
+            obs.screen_height = 0
+            return obs
+
         obs.screenshot_path = shot.image_path
         obs.screen_width = shot.width
         obs.screen_height = shot.height
-        if shot.active_window:
-            obs.active_window = shot.active_window.title
 
         # 2. Extract UI controls and OCR text blocks conditionally (Fast Path)
         elements: list[Any] = []
         try:
-            elements = await asyncio.to_thread(self._detector.detect_elements)
+            elements = await asyncio.to_thread(
+                self._detector.detect_elements,
+                obs.active_window,
+                None,
+                None,
+                False,
+            )
+        except TypeError:
+            # Backward compatibility for mocked/custom detectors with zero-arg detect_elements()
+            try:
+                elements = await asyncio.to_thread(self._detector.detect_elements)
+            except Exception as e:
+                log.debug("UI element detection notice: %s", e)
         except Exception as e:
             log.debug("UI element detection notice: %s", e)
 
@@ -64,6 +163,27 @@ class VisualGroundingEngine:
                 ocr_res = await self._ocr.recognize(obs.screenshot_path)
             except Exception as e:
                 log.debug("Selective OCR recognition notice: %s", e)
+
+        # Visual ONNX UI detector fallback when UIA returned empty (Electron/Chrome canvas/custom apps)
+        vis_source = (
+            shot.image
+            if getattr(shot, "image", None) is not None
+            else (
+                obs.screenshot_path
+                if obs.screenshot_path and os.path.exists(obs.screenshot_path)
+                else None
+            )
+        )
+        if not elements and vis_source is not None:
+            try:
+                elements = await asyncio.to_thread(
+                    self._detector.detect_from_image,
+                    vis_source,
+                    obs.active_window,
+                    getattr(ocr_res, "blocks", None),
+                )
+            except Exception as vis_err:
+                log.debug("Visual ONNX UI detector fallback notice: %s", vis_err)
 
         detected: list[dict[str, Any]] = []
         for el in elements[:30]:
@@ -106,8 +226,31 @@ class VisualGroundingEngine:
             item["index"] = idx + 1
         obs.detected_elements = detected[:70]
 
+        # 2.5 Mask Sensitive Passwords / OTPs / Credential Fields before SoM or LLM transmission
+        if effective_mask and obs.screenshot_path and os.path.exists(obs.screenshot_path):
+            sensitive_boxes: list[tuple[int, int, int, int]] = []
+            for item in obs.detected_elements:
+                if self._is_sensitive_element(item):
+                    sensitive_boxes.append(
+                        (int(item.get("x", 0)), int(item.get("y", 0)), int(item.get("width", 0)), int(item.get("height", 0)))
+                    )
+                    item["name"] = REDACTED_SECRET_PLACEHOLDER
+                    item["masked"] = True
+            blur_full = self._masker.is_sensitive_active_window(obs.active_window)
+            if blur_full or sensitive_boxes:
+                try:
+                    masked_path = await self._blur_sensitive_regions(
+                        obs.screenshot_path,
+                        sensitive_boxes,
+                        blur_entire_frame=blur_full,
+                    )
+                    obs.screenshot_path = masked_path
+                    obs.masked_regions_count = max(1 if blur_full else 0, len(sensitive_boxes))
+                except Exception as mask_err:
+                    log.warning("Sensitive region masking failed: %s", mask_err)
+
         # 3. Create Set-of-Marks Overlay Image
-        if tag_elements and obs.screenshot_path and os.path.exists(obs.screenshot_path) and obs.detected_elements:
+        if effective_tag and obs.screenshot_path and os.path.exists(obs.screenshot_path) and obs.detected_elements:
             try:
                 som_path = await self._generate_som_image(obs.screenshot_path, obs.detected_elements)
                 obs.som_screenshot_path = som_path
@@ -117,18 +260,34 @@ class VisualGroundingEngine:
         else:
             obs.som_screenshot_path = obs.screenshot_path
 
-        # 4. Optional base64 encoding for fast API delivery
+        # 4. Single-pass base64 encoding (downscale untagged frames > 1280px to JPEG)
         target_path = obs.som_screenshot_path or obs.screenshot_path
         if target_path and os.path.exists(target_path):
             try:
                 import base64
-                with open(target_path, "rb") as f:
-                    obs.som_base64_image = base64.b64encode(f.read()).decode("utf-8")
-                if obs.screenshot_path and os.path.exists(obs.screenshot_path) and obs.screenshot_path != target_path:
-                    with open(obs.screenshot_path, "rb") as f:
-                        obs.base64_image = base64.b64encode(f.read()).decode("utf-8")
+                import io
+
+                if not effective_tag:
+                    with Image.open(target_path) as raw_im:
+                        rgb_im = raw_im.convert("RGB")
+                        if rgb_im.width > 1280:
+                            scale = 1280.0 / rgb_im.width
+                            rgb_im = rgb_im.resize(
+                                (1280, int(rgb_im.height * scale)),
+                                Image.Resampling.BILINEAR,
+                            )
+                        buf = io.BytesIO()
+                        rgb_im.save(buf, format="JPEG", quality=75)
+                        raw_bytes = buf.getvalue()
+                        obs.image_mime = "image/jpeg"
                 else:
-                    obs.base64_image = obs.som_base64_image
+                    obs.image_mime = "image/jpeg" if target_path.lower().endswith((".jpg", ".jpeg")) else "image/png"
+                    with open(target_path, "rb") as f:
+                        raw_bytes = f.read()
+
+                encoded = base64.b64encode(raw_bytes).decode("utf-8")
+                obs.som_base64_image = encoded
+                obs.base64_image = encoded
             except Exception as e:
                 log.debug("Screenshot base64 conversion notice: %s", e)
 

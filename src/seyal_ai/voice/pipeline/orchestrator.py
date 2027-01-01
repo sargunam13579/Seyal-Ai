@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -118,6 +119,19 @@ class VoicePipeline:
             wake_words=wake_words,
             prefixes=prefixes,
         )
+        from seyal_ai.models import get_wake_word_spotter
+
+        self._acoustic_wake_enabled = bool(
+            self._require_wake_word and get_wake_word_spotter() is not None
+        )
+        self._wake_window_sec: float = 6.0
+        self._wake_window_until: float = 0.0
+        self._acoustic_woken_segment: bool = False
+
+    def check_acoustic_wake_chunk(self, pcm_chunk_16k: np.ndarray) -> bool:
+        """Evaluate a live 16 kHz mono audio chunk against the local ONNX wake-word spotter."""
+        match = self._wake_detector.detect_audio_chunk(pcm_chunk_16k)
+        return match.detected
 
     @classmethod
     def from_settings(cls, brain: SeyalAiBrain, settings: Any) -> VoicePipeline:
@@ -258,6 +272,17 @@ class VoicePipeline:
                     await asyncio.sleep(0.01)
                     continue
 
+                # Acoustic ONNX wake-word gate on live 30ms mic chunks
+                if self._acoustic_wake_enabled and self.check_acoustic_wake_chunk(chunk):
+                    self._wake_window_until = time.monotonic() + self._wake_window_sec
+                    self._acoustic_woken_segment = True
+                    self.handle_barge_in()
+                    await self._event_bus.emit(
+                        "voice.wake_word.detected",
+                        {"source": "acoustic_onnx"},
+                        source="voice.pipeline",
+                    )
+
                 # Feed to VAD
                 from seyal_ai.voice.vad import VADState
 
@@ -284,8 +309,29 @@ class VoicePipeline:
                             {"duration_samples": len(speech_segment)},
                             source="voice.pipeline",
                         )
-                        # Decouple execution so listen loop continues listening concurrently
-                        self._processing_task = asyncio.create_task(self._process_speech(speech_segment))
+                        if self._acoustic_wake_enabled:
+                            acoustically_woken = (
+                                self._acoustic_woken_segment
+                                or (time.monotonic() <= self._wake_window_until)
+                            )
+                            self._acoustic_woken_segment = False
+                            if not acoustically_woken:
+                                one_shot = self._wake_detector.detect_audio_waveform(speech_segment)
+                                acoustically_woken = bool(one_shot.detected)
+                            if not acoustically_woken:
+                                log.debug(
+                                    "Speech segment dropped by acoustic ONNX wake-word gate (no STT call)"
+                                )
+                                continue
+                            self._wake_window_until = time.monotonic() + self._wake_window_sec
+                            self._processing_task = asyncio.create_task(
+                                self._process_speech(speech_segment, acoustically_woken=True)
+                            )
+                        else:
+                            # Decouple execution so listen loop continues listening concurrently
+                            self._processing_task = asyncio.create_task(
+                                self._process_speech(speech_segment)
+                            )
 
             except asyncio.CancelledError:
                 break
@@ -296,7 +342,11 @@ class VoicePipeline:
 
         log.debug("Listen loop ended")
 
-    async def _process_speech(self, audio_segment: np.ndarray) -> None:
+    async def _process_speech(
+        self,
+        audio_segment: np.ndarray,
+        acoustically_woken: bool = False,
+    ) -> None:
         """Process a speech segment: transcribe → brain → speak."""
         self._set_state(PipelineState.PROCESSING)
 
@@ -334,19 +384,21 @@ class VoicePipeline:
         match = self._wake_detector.detect(text)
 
         if self._require_wake_word:
-            if not match.matched:
+            if not match.matched and not acoustically_woken:
                 log.debug("Speech ignored: wake word not detected in '%s'", text)
                 self._set_state(PipelineState.IDLE)
                 return
 
-            if not match.has_command:
+            if match.matched and not match.has_command:
                 # User just called the wake word (e.g. "Hey Seyal")
                 log.info("Wake word '%s' detected without command", match.wake_word)
                 mt, kl = get_user_language_profile()
                 await self._speak_response(get_localized_response("wake_standalone", mt, kl))
                 return
-            else:
+            elif match.matched:
                 input_for_brain = match.command
+            else:
+                input_for_brain = text
         else:
             # Wake word not strictly required, but extract command if wake word was present
             if match.matched and match.has_command:
@@ -497,6 +549,15 @@ class VoicePipeline:
     def require_wake_word(self, required: bool) -> None:
         self._require_wake_word = required
         log.info("Require wake word changed to: %s", required)
+
+    @property
+    def interrupt_enabled(self) -> bool:
+        return self._interrupt_enabled
+
+    @interrupt_enabled.setter
+    def interrupt_enabled(self, enabled: bool) -> None:
+        self._interrupt_enabled = bool(enabled)
+        log.info("Barge-in interrupt_enabled changed to: %s", self._interrupt_enabled)
 
     def get_status(self) -> dict[str, Any]:
         """Get the current status of the voice pipeline."""

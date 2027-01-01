@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Check, Play } from 'lucide-react';
+import { Sparkles, Check, Play, Square } from 'lucide-react';
 import type { VoicePreset } from './types';
 
 interface VoiceQuickPickerGridProps {
@@ -7,6 +7,7 @@ interface VoiceQuickPickerGridProps {
   setActiveCategory: (cat: 'all' | 'tamil' | 'global' | 'indian') => void;
   filteredVoices: VoicePreset[];
   selectedVoiceName: string;
+  playingVoiceId?: string | null;
   onSelectVoice: (voiceId: string) => void;
   onTogglePlaySample: (voice: VoicePreset) => void;
 }
@@ -16,6 +17,7 @@ export const VoiceQuickPickerGrid: React.FC<VoiceQuickPickerGridProps> = ({
   setActiveCategory,
   filteredVoices,
   selectedVoiceName,
+  playingVoiceId,
   onSelectVoice,
   onTogglePlaySample,
 }) => {
@@ -107,10 +109,18 @@ export const VoiceQuickPickerGrid: React.FC<VoiceQuickPickerGridProps> = ({
                       e.stopPropagation();
                       onTogglePlaySample(v);
                     }}
-                    className="p-1 rounded bg-slate-800 hover:bg-cyan-600 text-slate-300 hover:text-white transition-colors"
-                    title="Play sample"
+                    className={`p-1 rounded transition-colors cursor-pointer ${
+                      playingVoiceId === v.id
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                        : 'bg-slate-800 hover:bg-cyan-600 text-slate-300 hover:text-white'
+                    }`}
+                    title={playingVoiceId === v.id ? 'Stop sample' : 'Play sample'}
                   >
-                    <Play className="w-3 h-3 fill-current" />
+                    {playingVoiceId === v.id ? (
+                      <Square className="w-3 h-3 fill-current" />
+                    ) : (
+                      <Play className="w-3 h-3 fill-current" />
+                    )}
                   </button>
                 </div>
               </div>

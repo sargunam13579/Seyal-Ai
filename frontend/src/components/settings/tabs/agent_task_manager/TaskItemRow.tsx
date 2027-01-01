@@ -16,7 +16,7 @@ import {
   Wrench,
   ShieldAlert,
 } from 'lucide-react';
-import { formatDuration } from './types';
+import { formatDuration, isTaskAwaitingPermission } from './types';
 
 interface TaskItemRowProps {
   task: any;
@@ -39,10 +39,13 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = ({
 }) => {
   const isRunning = task.status === 'in_progress' || task.status === 'running';
   const isCompleted = task.status === 'completed';
-  const isPending = task.status === 'pending' || task.status === 'planning' || task.status === 'paused';
-  const isWaitingPermission = task.status === 'waiting_permission';
+  const isWaitingPermission = isTaskAwaitingPermission(task);
+  const isPending =
+    !isWaitingPermission &&
+    (task.status === 'pending' || task.status === 'planning' || task.status === 'paused');
   const isFailed = task.status === 'failed';
   const isCancelled = task.status === 'cancelled';
+  const isCancellable = isRunning || isPending;
   const totalSteps = task.total_steps || task.steps?.length || 1;
   const completedSteps = task.completed_steps || (isCompleted ? totalSteps : 0);
   const percent = Math.min(100, Math.round((completedSteps / Math.max(1, totalSteps)) * 100));
@@ -206,13 +209,13 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = ({
             </div>
           )}
 
-          {/* Cancel Running Task */}
-          {isRunning && (
+          {/* Cancel Active or Queued Task */}
+          {isCancellable && (
             <button
               type="button"
               onClick={() => onCancelTask(task.plan_id)}
               className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-medium transition-all cursor-pointer"
-              title="Cancel running task"
+              title="Cancel task"
             >
               Cancel
             </button>

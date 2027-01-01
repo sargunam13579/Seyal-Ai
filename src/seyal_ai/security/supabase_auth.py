@@ -11,6 +11,7 @@ from seyal_ai.platform.security.supabase_auth import (
     SupabaseUser,
     decode_supabase_jwt,
     get_current_user,
+    require_api_access,
     verify_supabase_token,
 )
 
@@ -19,6 +20,7 @@ sys.modules.setdefault("seyal_ai.security.supabase_auth", _canonical_module)
 __all__ = [
     "SupabaseUser",
     "decode_supabase_jwt",
-    "verify_supabase_token",
     "get_current_user",
+    "require_api_access",
+    "verify_supabase_token",
 ]

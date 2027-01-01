@@ -3,6 +3,7 @@ import { Shield, Mail, Key, CheckCircle2, LogOut } from 'lucide-react';
 
 interface AuthenticationSecurityCardProps {
   email?: string;
+  isLocalSession?: boolean;
   isResettingPassword: boolean;
   authActionMessage: string | null;
   showSignOutConfirm: boolean;
@@ -14,6 +15,7 @@ interface AuthenticationSecurityCardProps {
 
 export const AuthenticationSecurityCard: React.FC<AuthenticationSecurityCardProps> = ({
   email,
+  isLocalSession = false,
   isResettingPassword,
   authActionMessage,
   showSignOutConfirm,
@@ -37,7 +39,7 @@ export const AuthenticationSecurityCard: React.FC<AuthenticationSecurityCardProp
           </div>
         </div>
         <span className="text-[10px] uppercase font-mono px-2.5 py-1 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-bold">
-          SESSION ACTIVE
+          {isLocalSession ? 'LOCAL SESSION ACTIVE' : 'CLOUD SESSION ACTIVE'}
         </span>
       </div>
 
@@ -47,10 +49,12 @@ export const AuthenticationSecurityCard: React.FC<AuthenticationSecurityCardProp
           <span className="text-[11px] text-slate-400 block font-medium">Authenticated Account Email</span>
           <div className="text-sm font-semibold text-white font-mono flex items-center gap-2">
             <Mail className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="truncate">{email || 'local-developer@seyal.ai'}</span>
+            <span className="truncate">{email || 'user@seyal.local'}</span>
           </div>
           <p className="text-[10px] text-slate-400">
-            Connected via local encryption and Supabase Auth.
+            {isLocalSession
+              ? 'Running in Local-First Offline Mode with encrypted SQLite & SecretVault.'
+              : 'Connected via local encryption and Supabase Cloud Auth.'}
           </p>
         </div>
 
@@ -58,7 +62,11 @@ export const AuthenticationSecurityCard: React.FC<AuthenticationSecurityCardProp
         <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col justify-between space-y-2">
           <div>
             <span className="text-[11px] text-slate-400 block font-medium">Security Credential</span>
-            <div className="text-xs text-slate-300 mt-0.5">Need to update your account password?</div>
+            <div className="text-xs text-slate-300 mt-0.5">
+              {isLocalSession
+                ? 'Offline sessions are protected by your local Master PIN.'
+                : 'Need to update your cloud account password?'}
+            </div>
           </div>
           <button
             type="button"
@@ -67,7 +75,11 @@ export const AuthenticationSecurityCard: React.FC<AuthenticationSecurityCardProp
             className="w-full py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
           >
             <Key className="w-3.5 h-3.5 text-indigo-400" />
-            {isResettingPassword ? 'Sending Reset Email...' : 'Send Password Reset Email'}
+            {isLocalSession
+              ? 'Local PIN Auth Info'
+              : isResettingPassword
+              ? 'Sending Reset Email...'
+              : 'Send Password Reset Email'}
           </button>
         </div>
       </div>

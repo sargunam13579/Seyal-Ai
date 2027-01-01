@@ -25,7 +25,8 @@ class ResearchSynthesizer:
     ) -> dict[str, Any]:
         """Generate a complete Markdown research report with executive summary, findings, and citations."""
         sources_summary = "\n".join(
-            f"[{idx+1}] {s.get('title', 'Source')}: {s.get('snippet', '')} (URL: {s.get('url', '')})"
+            f"[{idx+1}] {s.get('title', 'Source')}: {s.get('snippet', '')} "
+            f"{str(s.get('excerpt', ''))[:700]} (URL: {s.get('url', '')})"
             for idx, s in enumerate(sources[:12])
         )
 
@@ -43,13 +44,32 @@ class ResearchSynthesizer:
             "Write in crisp, authoritative, professional Markdown with inline citations like [1], [2]."
         )
 
-        resp = await self._router.generate(
-            messages=[LLMMessage(role="user", content=prompt)],
-            tier=ModelTier.SMART,
-            temperature=0.3,
-        )
+        report_md = ""
+        try:
+            resp = await self._router.generate(
+                messages=[LLMMessage(role="user", content=prompt)],
+                tier=ModelTier.SMART,
+                temperature=0.3,
+            )
+            if resp and resp.content and resp.finish_reason != "error":
+                report_md = resp.content.strip()
+        except Exception as exc:
+            log.warning("Research synthesis LLM unavailable (%s); building grounded offline report", exc)
 
-        report_md = resp.content or "No synthesis generated."
+        if not report_md:
+            lines = [f"# Research Report: {plan.get('title', topic)}", ""]
+            if sources:
+                lines.append("## Key Findings from Gathered Sources")
+                for idx, src in enumerate(sources[:10], start=1):
+                    body = (src.get("snippet") or src.get("excerpt") or "").strip()[:320]
+                    lines.append(f"- **[{idx}] {src.get('title', 'Source')}** — {body}")
+                lines.append("")
+                lines.append("## References & Citations")
+                for idx, src in enumerate(sources[:12], start=1):
+                    lines.append(f"{idx}. [{src.get('title', 'Source')}]({src.get('url', '')})")
+            else:
+                lines.append("No external web sources could be retrieved right now (check internet connection).")
+            report_md = "\n".join(lines)
 
         return {
             "topic": topic,

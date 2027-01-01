@@ -1,18 +1,22 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Key, RotateCcw, Lock, ShieldCheck, Fingerprint, Clock, Monitor } from 'lucide-react';
 import type { SecuritySettings } from './types';
 
 interface SecurityLoginHeaderHUDProps {
   securitySettings: SecuritySettings;
+  activeSessionsCount: number;
   onResetDefaults: () => void;
   onLockNow: () => void;
 }
 
 export const SecurityLoginHeaderHUD: React.FC<SecurityLoginHeaderHUDProps> = ({
   securitySettings,
+  activeSessionsCount,
   onResetDefaults,
   onLockNow,
 }) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+
   return (
     <div className="px-6 sm:px-8 py-4 border-b border-indigo-500/20 shrink-0 sticky top-0 bg-[#080e1d]/95 backdrop-blur-md z-40 shadow-lg shadow-black/40">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -33,16 +37,39 @@ export const SecurityLoginHeaderHUD: React.FC<SecurityLoginHeaderHUDProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={onResetDefaults}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 text-xs font-medium text-slate-300 transition-all cursor-pointer"
-            title="Reset security config"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
-            <span>Reset</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {confirmReset ? (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/50 text-xs">
+              <span className="text-amber-200 font-medium">Reset prefs?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmReset(false);
+                  onResetDefaults();
+                }}
+                className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer"
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 text-xs font-medium text-slate-300 transition-all cursor-pointer"
+              title="Reset security config"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+              <span>Reset</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onLockNow}
@@ -94,7 +121,9 @@ export const SecurityLoginHeaderHUD: React.FC<SecurityLoginHeaderHUDProps> = ({
             <Monitor className="w-3.5 h-3.5 text-blue-400" />
             Active Sessions:
           </span>
-          <span className="font-semibold text-blue-300 font-mono">2 Workstations</span>
+          <span className="font-semibold text-blue-300 font-mono">
+            {activeSessionsCount} {activeSessionsCount === 1 ? 'Workstation' : 'Devices'}
+          </span>
         </div>
       </div>
     </div>

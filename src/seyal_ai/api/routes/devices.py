@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from seyal_ai.devices.manager import UnifiedDeviceManager
+from seyal_ai.devices.manager import get_device_manager
 from seyal_ai.devices.types import (
     DeviceNode,
     DeviceStatusEnum,
@@ -29,7 +29,7 @@ from seyal_ai.devices.types import (
 
 router = APIRouter(prefix="/devices", tags=["Unified Device Ecosystem"])
 
-_device_manager = UnifiedDeviceManager()
+_device_manager = get_device_manager()
 
 
 class DeviceRegistrationRequest(BaseModel):
@@ -67,6 +67,18 @@ class TaskHandoffRequest(BaseModel):
     open_urls: list[str] = Field(default_factory=list)
     open_files: list[str] = Field(default_factory=list)
     context_state: dict[str, Any] = Field(default_factory=dict)
+
+
+class EnqueueCommandRequest(BaseModel):
+    device_id: str
+    command_type: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class CommandAckRequest(BaseModel):
+    command_id: str
+    success: bool
+    message: str = ""
 
 
 @router.get("/")
@@ -215,3 +227,35 @@ async def get_pending_handoffs(device_id: str) -> dict[str, Any]:
         "count": len(handoffs),
         "handoffs": [h.model_dump() for h in handoffs],
     }
+
+
+@router.post("/commands/enqueue")
+async def enqueue_companion_command(req: EnqueueCommandRequest) -> dict[str, Any]:
+    """Queue a remote action for a companion device (e.g. Android) to execute."""
+    if not _device_manager.get_device(req.device_id):
+        raise HTTPException(status_code=404, detail=f"Device '{req.device_id}' not found.")
+    cmd = _device_manager.queue_device_command(req.device_id, req.command_type, req.parameters)
+    return {"success": True, "command": cmd}
+
+
+@router.get("/commands/{device_id}")
+async def poll_companion_commands(device_id: str) -> dict[str, Any]:
+    """Poll and claim pending remote commands for *device_id*."""
+    commands = _device_manager.pop_pending_commands(device_id)
+    return {"device_id": device_id, "count": len(commands), "commands": commands}
+
+
+@router.post("/commands/{device_id}/ack")
+async def acknowledge_companion_command(device_id: str, req: CommandAckRequest) -> dict[str, Any]:
+    """Acknowledge completion of a remote companion command."""
+    ack = _device_manager.ack_device_command(device_id, req.command_id, req.success, req.message)
+    return {"success": True, "ack": ack}
+
+
+@router.get("/commands/result/{command_id}")
+async def get_companion_command_result(command_id: str) -> dict[str, Any]:
+    """Inspect acknowledgement status for a previously queued companion command."""
+    result = _device_manager.get_command_result(command_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Result for command '{command_id}' not found.")
+    return {"success": True, "result": result}

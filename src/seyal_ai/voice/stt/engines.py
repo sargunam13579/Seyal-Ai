@@ -7,6 +7,7 @@ import io
 import json
 import time
 from abc import ABC, abstractmethod
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
@@ -122,6 +123,16 @@ class GeminiMultilingualSTTProvider(BaseSTTProvider):
                 audio_data, sample_rate, language, fast_interim=fast_interim
             )
 
+        # Low-energy / short noise pre-gate: never send fan hum or silence to Gemini STT
+        if audio_data is None or len(audio_data) < 3200:
+            return TranscriptionResult(text="", language="en")
+        arr_f32 = audio_data.astype(np.float32)
+        if audio_data.dtype != np.int16:
+            arr_f32 = arr_f32 * 32768.0
+        rms_int16 = float(np.sqrt(np.mean(arr_f32 ** 2)))
+        if rms_int16 < 180.0:
+            return TranscriptionResult(text="", language="en")
+
         try:
             client = self._ensure_client()
             from google.genai import types
@@ -129,52 +140,48 @@ class GeminiMultilingualSTTProvider(BaseSTTProvider):
             wav_bytes = _audio_to_wav_bytes(audio_data, sample_rate)
 
             prompt = (
-                "You are an expert multilingual audio transcription system for voice commands.\n"
-                "Transcribe the spoken audio with 100% exact fidelity.\n"
-                "CRITICAL PHONETIC GUIDELINES:\n"
-                "- The user speaks Tamil, Tanglish (colloquial Tamil words written in English letters), or English.\n"
-                "- Common Tanglish words:\n"
-                "  * 'naa' / 'naan' means 'I' (never transcribe as 'the', 'now', or 'no')\n"
-                "  * 'atha' means 'that', 'pathi' / 'paththi' means 'about', 'pesatha' means 'do not talk'\n"
-                "  * 'pannu' / 'pannitan' / 'panniten' / 'pannunga' means 'do / did / done' (never 'panel')\n"
-                "  * 'thira' / 'open pannu' means 'open'\n"
-                "  * 'seiyalam' / 'seira' / 'seiyara' means 'doing'\n"
-                "  * 'ippo' means 'now'\n"
-                "  * 'illa' means 'no'\n"
-                "- Output strictly what the user actually said. NEVER invent, hallucinate, or substitute unrelated words.\n"
-                "- Maintain code-switching naturally as spoken.\n"
-                "- DO NOT output JSON. DO NOT include markdown, quotation marks, or labels like 'text:'.\n"
-                "- Output ONLY the exact transcribed words directly."
+                "Transcribe ONLY clear human speech from this audio (Tamil, Tanglish, or English).\n"
+                "Rules:\n"
+                "- Output ONLY the exact spoken words.\n"
+                "- Do NOT output timestamps, SRT ranges, markdown, quotes, JSON, or labels.\n"
+                "- Preserve natural Tamil/English code-switching as spoken.\n"
+                "- If there is no clear human speech (silence, room/fan noise, breathing, clicks, or unclear audio), output ONLY: [SILENCE]"
             )
 
             audio_part = types.Part.from_bytes(data=wav_bytes, mime_type="audio/wav")
 
-            loop = asyncio.get_event_loop()
+            from seyal_ai.core.config import get_settings
 
-            def _call_gemini() -> str:
-                response = client.models.generate_content(
-                    model="gemini-flash-latest",
+            stt_model = get_settings().llm.fast_model or "gemini-3.1-flash-lite"
+            if "2.5-flash" in stt_model.lower():
+                stt_model = "gemini-3.1-flash-lite"
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=stt_model,
                     contents=[audio_part, prompt],
                     config=types.GenerateContentConfig(
                         temperature=0.0,
                         max_output_tokens=300,
                     ),
-                )
-                return response.text or ""
-
-            raw_resp = await asyncio.wait_for(loop.run_in_executor(None, _call_gemini), timeout=12.0)
+                ),
+                timeout=4.5,
+            )
+            raw_resp = response.text or ""
             transcribed_text = sanitize_transcribed_text(raw_resp)
             detected_lang = detect_text_language(transcribed_text)
             log.info("Gemini Multilingual STT: '%s' (lang=%s)", transcribed_text, detected_lang)
             return TranscriptionResult(text=transcribed_text, language=detected_lang)
 
         except Exception as e:
-            err_str = str(e)
-            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
+            err_str = str(e) or type(e).__name__
+            if "404" in err_str or "NOT_FOUND" in err_str:
+                GeminiMultilingualSTTProvider._quota_cooldown_until = time.time() + 300.0
+                log.warning("Gemini STT model returned 404/NOT_FOUND — switching to Google Web Speech for 5 minutes.")
+            elif "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
                 GeminiMultilingualSTTProvider._quota_cooldown_until = time.time() + 300.0
                 log.info("Gemini STT quota limit detected. Automatically using Google Web Speech fallback for 5 minutes.")
             else:
-                log.warning("Gemini Multilingual STT notice: %s. Falling back to Google Web Speech.", e)
+                log.warning("Gemini Multilingual STT notice: %s. Falling back to Google Web Speech.", err_str)
             fallback = GoogleWebSTTProvider()
             return await fallback.transcribe_with_language(audio_data, sample_rate, language)
 
@@ -624,6 +631,127 @@ class StreamingWhisperSTTProvider(WhisperSTTProvider):
 """Speech-to-Text engine with provider abstraction and automatic language detection."""
 
 
+_FASTER_WHISPER_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="seyal_faster_whisper")
+
+
+class FasterWhisperSTTProvider(BaseSTTProvider):
+    """High-accuracy offline neural STT using faster-whisper (CTranslate2 int8 CPU)."""
+
+    def __init__(
+        self,
+        model_size: str = "base",
+        device: str = "cpu",
+        compute_type: str = "int8",
+        cpu_threads: int = 4,
+    ) -> None:
+        self._model_size = model_size
+        self._device = device
+        self._compute_type = compute_type
+        self._cpu_threads = cpu_threads
+        self._model: Any = None
+
+    @property
+    def provider_name(self) -> str:
+        return "Faster-Whisper (Offline Neural)"
+
+    def _ensure_model(self) -> Any:
+        if self._model is not None:
+            return self._model
+        try:
+            from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+
+            self._model = WhisperModel(
+                self._model_size,
+                device=self._device,
+                compute_type=self._compute_type,
+                cpu_threads=self._cpu_threads,
+            )
+            log.info(
+                "Faster-Whisper model '%s' loaded (device=%s, compute_type=%s, threads=%d)",
+                self._model_size,
+                self._device,
+                self._compute_type,
+                self._cpu_threads,
+            )
+            return self._model
+        except Exception as e:
+            raise STTError(f"Failed to load faster-whisper model '{self._model_size}': {e}") from e
+
+    async def transcribe_with_language(
+        self,
+        audio_data: np.ndarray,
+        sample_rate: int = 16000,
+        language: str = "auto",
+        fast_interim: bool = False,
+    ) -> TranscriptionResult:
+        # Low-energy / short noise pre-gate
+        if audio_data is None or len(audio_data) < 3200:
+            return TranscriptionResult(text="", language="en")
+        arr_f32 = audio_data.astype(np.float32)
+        if audio_data.dtype == np.int16:
+            rms_int16 = float(np.sqrt(np.mean(arr_f32 ** 2)))
+            audio_norm = arr_f32 / 32768.0
+        else:
+            rms_int16 = float(np.sqrt(np.mean((arr_f32 * 32768.0) ** 2)))
+            audio_norm = arr_f32
+        if rms_int16 < 160.0:
+            return TranscriptionResult(text="", language="en")
+
+        if sample_rate != 16000 and len(audio_norm) > 1:
+            new_len = max(1, int(round(len(audio_norm) * (16000.0 / float(sample_rate)))))
+            old_idx = np.linspace(0.0, 1.0, num=len(audio_norm), dtype=np.float32)
+            new_idx = np.linspace(0.0, 1.0, num=new_len, dtype=np.float32)
+            audio_norm = np.interp(new_idx, old_idx, audio_norm).astype(np.float32)
+
+        lang_map = {
+            "auto": None,
+            "ta-in": "ta",
+            "ta": "ta",
+            "tamil": "ta",
+            "en-in": "en",
+            "en-us": "en",
+            "en": "en",
+            "hi-in": "hi",
+            "hi": "hi",
+        }
+        lang_hint = lang_map.get((language or "auto").lower().strip())
+        beam_size = 1 if fast_interim else 2
+
+        def _do_transcribe() -> TranscriptionResult:
+            model = self._ensure_model()
+            segments, info = model.transcribe(
+                audio_norm,
+                language=lang_hint,
+                vad_filter=True,
+                beam_size=beam_size,
+            )
+            raw_text = " ".join(str(seg.text).strip() for seg in segments if str(seg.text).strip()).strip()
+            clean = sanitize_transcribed_text(raw_text)
+            detected = detect_text_language(clean)
+            if detected == "en" and getattr(info, "language", None) in ("ta", "hi"):
+                detected = str(info.language)
+            prob = float(getattr(info, "language_probability", 0.9) or 0.9)
+            log.info("Faster-Whisper STT: '%s' (lang=%s, conf=%.2f)", clean, detected, prob)
+            return TranscriptionResult(text=clean, language=detected, confidence=prob)
+
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(_FASTER_WHISPER_EXECUTOR, _do_transcribe)
+
+    async def transcribe(
+        self,
+        audio_data: np.ndarray,
+        sample_rate: int = 16000,
+        language: str = "auto",
+    ) -> str:
+        res = await self.transcribe_with_language(audio_data, sample_rate, language)
+        return res.text
+
+    async def check_availability(self) -> bool:
+        import importlib.util
+
+        return importlib.util.find_spec("faster_whisper") is not None
+
+
 class STTEngine:
     def __init__(
         self,
@@ -653,6 +781,8 @@ class STTEngine:
             self._provider = GoogleWebSTTProvider()
         elif self._provider_name == "vosk":
             self._provider = VoskSTTProvider(model_path=self._vosk_model_path)
+        elif self._provider_name == "faster_whisper":
+            self._provider = FasterWhisperSTTProvider()
         elif self._provider_name == "whisper":
             self._provider = WhisperSTTProvider()
         else:

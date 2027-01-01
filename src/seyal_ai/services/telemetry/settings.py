@@ -13,7 +13,6 @@ Provides introspection and management for:
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -279,35 +278,7 @@ class SettingsTelemetryMixin:
             }
 
     async def get_recent_task_info(self) -> dict[str, Any]:
-        """
-        Fetch the most recent session title and last task summary from SQLite in < 15ms.
-        """
-        try:
-            from seyal_ai.database.engine import get_session
-            from seyal_ai.database.repositories.conversation import ConversationRepository
-
-            async with get_session() as db_session:
-                repo = ConversationRepository(db_session)
-                convs, total = await repo.list_conversations(offset=0, limit=3)
-                if convs:
-                    last_c = convs[0]
-                    summary = last_c.summary or "General Session"
-                    cleaned_summary = re.sub(r"^\[.*?\]\s*", "", summary).strip()
-                    created_at_str = ""
-                    if hasattr(last_c, "created_at") and last_c.created_at:
-                        created_at_str = str(last_c.created_at)
-
-                    return {
-                        "has_history": True,
-                        "session_id": last_c.session_id,
-                        "conversation_id": last_c.id,
-                        "summary": cleaned_summary or summary,
-                        "created_at": created_at_str,
-                        "total_saved_sessions": total,
-                    }
-        except Exception as e:
-            log.debug("Recent task info check notice: %s", e)
-
+        """Conversation history persistence is disabled; sessions are kept strictly in RAM."""
         return {
             "has_history": False,
             "session_id": "",

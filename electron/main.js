@@ -9,12 +9,6 @@ function showAndFocusWindow(win) {
   if (!win.isVisible()) win.show();
   win.moveTop();
   win.focus();
-  // Briefly nudge always-on-top on Windows so the window surfaces above IDE/terminal windows
-  if (process.platform === 'win32' && !win.isAlwaysOnTop()) {
-    win.setAlwaysOnTop(true);
-    win.focus();
-    win.setAlwaysOnTop(false);
-  }
 }
 
 // Pro-Level Single Instance Lock (prevents duplicate windows & port 8000 conflicts)
@@ -104,13 +98,37 @@ ipcMain.handle('get-auto-launch', () => {
 });
 
 ipcMain.handle('get-app-version', () => {
-  return app.getVersion ? app.getVersion() : '0.1.0';
+  return app.getVersion ? app.getVersion() : '0.1.7';
+});
+
+ipcMain.handle('check-for-updates', async () => {
+  try {
+    const { checkForUpdates } = require('./updater');
+    const version = app.getVersion ? app.getVersion() : '0.1.7';
+    return await checkForUpdates(version);
+  } catch (err) {
+    return {
+      currentVersion: app.getVersion ? app.getVersion() : '0.1.7',
+      latestVersion: null,
+      updateAvailable: false,
+      releaseUrl: null,
+      checkedAt: new Date().toISOString(),
+      error: err instanceof Error ? err.message : 'Update check unavailable',
+    };
+  }
 });
 
 let mainWindow = null;
 let tray = null;
 let backendProcess = null;
 let isQuitting = false;
+let minimizeToTrayPref = false;
+
+// Minimize-to-tray preference toggle from General Settings
+ipcMain.handle('set-minimize-to-tray', (_event, flag) => {
+  minimizeToTrayPref = Boolean(flag);
+  return minimizeToTrayPref;
+});
 
 // Check if an instance of the backend is already running on port 8000
 function checkBackendRunning(callback) {
@@ -171,7 +189,8 @@ function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
-    show: false,
+    show: true,
+    backgroundColor: '#060911',
     title: 'Seyal AI',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: {
@@ -181,16 +200,9 @@ function createWindow() {
     }
   });
 
-  let shown = false;
-  const revealWindow = () => {
-    if (shown) return;
-    shown = true;
+  mainWindow.once('ready-to-show', () => {
     showAndFocusWindow(mainWindow);
-  };
-
-  mainWindow.once('ready-to-show', revealWindow);
-  // Guarantee window surfaces even if external font/asset requests delay ready-to-show
-  setTimeout(revealWindow, 4000);
+  });
 
   const isDev = !app.isPackaged;
 
@@ -234,9 +246,10 @@ function createWindow() {
     }
   });
 
-  // In packaged builds, hide to system tray on close; in dev mode, exit cleanly so restarts never collide
+  // Respect user's Keep Running in System Tray preference when tray is available
   mainWindow.on('close', (event) => {
-    if (!isQuitting && app.isPackaged && tray) {
+    const shouldHideToTray = !isQuitting && tray && (minimizeToTrayPref || app.isPackaged);
+    if (shouldHideToTray) {
       event.preventDefault();
       mainWindow.hide();
     } else {

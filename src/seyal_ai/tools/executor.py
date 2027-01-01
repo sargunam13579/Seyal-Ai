@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from seyal_ai.platform.security.guardrails import SafetyGuardrailsManager
+from seyal_ai.platform.security.permissions import PermissionAction, PermissionEngine
 from seyal_ai.tools.base import BaseTool, ToolResult
 from seyal_ai.tools.registry import ToolRegistry
 from seyal_ai.utils.async_utils import retry_async
@@ -30,6 +32,8 @@ class ToolExecutor:
         registry: ToolRegistry,
         max_retries: int = 2,
         confirm_callback: Any | None = None,
+        permission_engine: PermissionEngine | None = None,
+        safety_guardrails: SafetyGuardrailsManager | None = None,
     ) -> None:
         """
         Args:
@@ -37,10 +41,14 @@ class ToolExecutor:
             max_retries: Maximum retry attempts for failed tool executions.
             confirm_callback: Optional async callback for user confirmation.
                               Signature: async (tool_name, params, risk) -> bool
+            permission_engine: Optional PermissionEngine enforcing capability scopes.
+            safety_guardrails: Optional SafetyGuardrailsManager enforcing paths/terminal/masking rules.
         """
         self._registry = registry
         self._max_retries = max_retries
         self._confirm_callback = confirm_callback
+        self._permission_engine = permission_engine
+        self._safety_guardrails = safety_guardrails
         self._event_bus = get_event_bus()
         self._execution_count = 0
 
@@ -83,14 +91,44 @@ class ToolExecutor:
             log.warning("Validation failed for %s: %s", tool_name, error_msg)
             return ToolResult.fail(f"Validation failed: {error_msg}")
 
-        # Step 3: Permission check
-        if not skip_confirmation and tool.requires_confirmation:
+        # Step 3: Permission, safety guardrails & confirmation checks
+        safety_requires_confirm = False
+        if self._safety_guardrails is not None:
+            safety_decision, safety_reason = self._safety_guardrails.check_tool_call(
+                tool_name, parameters
+            )
+            if safety_decision == "block":
+                log.warning("Safety guardrail blocked tool %s: %s", tool_name, safety_reason)
+                return ToolResult.fail(safety_reason)
+            if safety_decision == "confirm":
+                safety_requires_confirm = True
+
+        perm_action = PermissionAction.AUTO
+        if self._permission_engine is not None:
+            perm_action = self._permission_engine.check_permission(tool_name, tool.risk_level)
+            if perm_action == PermissionAction.DENY:
+                log.warning("Permission denied by scope policy for tool %s", tool_name)
+                return ToolResult.fail(
+                    f"Permission denied for '{tool_name}': required capability scope is disabled."
+                )
+
+        needs_confirmation = not skip_confirmation and (
+            tool.requires_confirmation
+            or perm_action == PermissionAction.CONFIRM
+            or safety_requires_confirm
+        )
+        if needs_confirmation:
             approved = await self._request_confirmation(tool, parameters)
             if not approved:
-                log.info("User denied execution of %s", tool_name)
-                return ToolResult.fail("Action cancelled by user")
+                log.info("Confirmation not granted for %s", tool_name)
+                return ToolResult.fail(
+                    f"Confirmation required before executing '{tool_name}' (risk={tool.risk_level.value}). Action cancelled or awaiting user approval."
+                )
 
         # Step 4: Execute with retry
+        if self._permission_engine is not None:
+            self._permission_engine.record_tool_access(tool_name, accessor=f"Tool: {tool_name}")
+
         try:
             if self._max_retries > 0:
                 result = await retry_async(
@@ -111,13 +149,24 @@ class ToolExecutor:
         status = "done" if result.success else "failed"
         print_tool(tool_name, status)
 
+        logged_output = result.output
+        if self._safety_guardrails is not None and isinstance(logged_output, str):
+            logged_output = self._safety_guardrails.sanitize_text(logged_output)
+
         await self._event_bus.emit(
             "tool.executed",
             {
                 "tool_name": tool_name,
-                "parameters": parameters,
+                "parameters": {
+                    k: (
+                        self._safety_guardrails.sanitize_text(v)
+                        if self._safety_guardrails is not None and isinstance(v, str)
+                        else v
+                    )
+                    for k, v in parameters.items()
+                },
                 "success": result.success,
-                "output": result.output,
+                "output": logged_output,
                 "risk_level": tool.risk_level.value,
             },
             source="tool_executor",
@@ -137,13 +186,13 @@ class ToolExecutor:
                 parameters,
                 tool.risk_level.value,
             )
-        # Default: auto-approve (will be replaced with proper UI in Phase 6)
+        # Fail closed when no confirmation handler is configured.
         log.warning(
-            "Auto-approving %s (risk=%s) — no confirmation callback set",
+            "Denying %s (risk=%s) — no confirmation callback set (fail-closed)",
             tool.name,
             tool.risk_level.value,
         )
-        return True
+        return False
 
     @property
     def execution_count(self) -> int:

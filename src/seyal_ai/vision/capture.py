@@ -189,7 +189,7 @@ class ScreenCaptureController:
         out_path = (
             Path(save_path).expanduser().resolve()
             if save_path
-            else screenshot_dir / f"screen_{timestamp}.png"
+            else screenshot_dir / f"screen_{timestamp}.jpg"
         )
 
         img: Image.Image | None = None
@@ -227,13 +227,15 @@ class ScreenCaptureController:
                 if crop_box[2] > crop_box[0] and crop_box[3] > crop_box[1]:
                     img = img.crop(crop_box)
 
-        # 4. Save to Disk
-        img.save(str(out_path), "PNG")
-
-        duration_ms = (time.time() - start_time) * 1000
+        # 4. Single-pass encode (fast JPEG by default; honor explicit .png save_path)
         img_byte_arr = io.BytesIO()
-        img.save(img_byte_arr, format="PNG")
+        if out_path.suffix.lower() == ".png":
+            img.save(img_byte_arr, format="PNG")
+        else:
+            img.convert("RGB").save(img_byte_arr, format="JPEG", quality=85)
         image_bytes = img_byte_arr.getvalue()
+        out_path.write_bytes(image_bytes)
+        duration_ms = (time.time() - start_time) * 1000
 
         # 5. Audit Log
         self.privacy.log_capture(

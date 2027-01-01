@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
-from typing import Any
 
 from fastapi import File, Form, HTTPException, Request, UploadFile
 
@@ -12,7 +10,6 @@ from seyal_ai.api.schemas import ChatResetResponse, ChatResponse, ToolCallInfo
 from seyal_ai.utils.logging import get_logger
 
 from .extractors import extract_file_content
-from .persistence import _persist_chat_turn
 
 log = get_logger("api.chat.handlers")
 
@@ -50,9 +47,15 @@ async def chat(
             ) from error
 
     # ----------------------------------------------
-    # CHECK LLM
+    # CHECK LLM (ALLOW DETERMINISTIC OFFLINE COMMANDS)
     # ----------------------------------------------
-    if not brain._router.has_providers:
+    user_message_preview = message.strip()
+    can_run_offline = bool(
+        user_message_preview
+        and hasattr(brain, "offline_manager")
+        and brain.offline_manager.can_handle_locally(user_message_preview)
+    )
+    if not brain._router.has_providers and not can_run_offline:
         raise HTTPException(
             status_code=503,
             detail="No LLM providers available. Please configure at least one API key.",
@@ -91,12 +94,10 @@ async def chat(
     )
 
     active_conversation_id = conversation_id or str(uuid.uuid4())
-    uploaded_filenames = [f.filename or "uploaded_file" for f in files] if files else []
 
     # ----------------------------------------------
     # AI PROCESSING
     # ----------------------------------------------
-    t0 = asyncio.get_event_loop().time()
     try:
         response_text = await brain.process(
             final_input,
@@ -110,8 +111,6 @@ async def chat(
             detail=f"Error processing message: {error}",
         ) from error
 
-    elapsed_ms = int((asyncio.get_event_loop().time() - t0) * 1000)
-
     # ----------------------------------------------
     # MODEL INFORMATION
     # ----------------------------------------------
@@ -122,28 +121,6 @@ async def chat(
         model_used = model_name
     except Exception:
         pass
-
-    # Snapshot executed tools synchronously to prevent race condition
-    current_tools: list[dict[str, Any]] = []
-    if hasattr(brain, "_orchestrator") and getattr(brain._orchestrator, "last_tool_calls", None):
-        current_tools = list(brain._orchestrator.last_tool_calls)
-
-    # ----------------------------------------------
-    # NON-BLOCKING BACKGROUND DATABASE PERSISTENCE
-    # ----------------------------------------------
-    asyncio.create_task(
-        _persist_chat_turn(
-            target_conv_id=active_conversation_id,
-            user_message=user_message,
-            file_names=uploaded_filenames,
-            response_text=response_text,
-            brain=brain,
-            file_context=file_context,
-            model_used=model_used,
-            executed_tools=current_tools,
-            latency_ms=elapsed_ms,
-        )
-    )
 
     conversation_id = active_conversation_id
 
@@ -191,8 +168,7 @@ async def reset_chat(
     """Reset the conversation context."""
 
     brain = request.app.state.brain
-    if brain.is_initialized:
-        brain.reset_conversation(conversation_id)
+    brain.reset_conversation(conversation_id)
 
     log.info(
         "Conversation reset via API (conversation_id=%s)",

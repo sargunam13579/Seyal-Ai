@@ -21,6 +21,23 @@ export const StorageHeaderHUD: React.FC<StorageHeaderHUDProps> = ({
   onRecalculate,
   onCleanAll,
 }) => {
+  const usedNum = parseFloat(totalUsedMb) || 0;
+  const quotaPct = storageSettings.maxCacheLimitMb > 0
+    ? Math.round((usedNum / storageSettings.maxCacheLimitMb) * 100)
+    : 0;
+  const healthLabel =
+    quotaPct >= 95
+      ? `QUOTA EXCEEDED (${quotaPct}%)`
+      : quotaPct >= 75
+      ? `MODERATE (${quotaPct}%)`
+      : `OPTIMAL (${quotaPct}% USED)`;
+  const healthColor =
+    quotaPct >= 95
+      ? 'text-rose-400'
+      : quotaPct >= 75
+      ? 'text-amber-300'
+      : 'text-emerald-300';
+
   return (
     <div className="px-6 sm:px-8 py-4 border-b border-teal-500/20 shrink-0 sticky top-0 bg-[#080e1d]/95 backdrop-blur-md z-40 shadow-lg shadow-black/40">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -93,10 +110,10 @@ export const StorageHeaderHUD: React.FC<StorageHeaderHUDProps> = ({
 
         <div className="px-3 py-2 rounded-lg bg-slate-900/60 border border-slate-800 flex items-center justify-between">
           <span className="text-slate-400 flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-emerald-400" />
+            <Zap className={`w-3.5 h-3.5 ${healthColor}`} />
             Storage Health:
           </span>
-          <span className="font-semibold text-emerald-300 font-mono">100% OPTIMAL</span>
+          <span className={`font-semibold font-mono ${healthColor}`}>{healthLabel}</span>
         </div>
       </div>
     </div>

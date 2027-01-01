@@ -127,7 +127,6 @@ _SAFE_COMMAND_PREFIXES = {
     "pyright",
     "python --version",
     "python -V",
-    "python -c",
     "py --version",
     "node --version",
     "node -v",
@@ -222,17 +221,66 @@ class TerminalSecurityClassifier:
                     suggested_action="Prompt the user for explicit confirmation before executing.",
                 )
 
-        # Check 3: Known safe commands
+        # Narrow safe exception: temporary process-scoped ExecutionPolicy without chaining
+        has_shell_operators = any(op in cmd_clean for op in ("&&", "||", ";", "|", "`", "$(", ">"))
+        if not has_shell_operators and re.match(
+            r"^Set-ExecutionPolicy\s+(?=.*-Scope\s+Process\b)[A-Za-z0-9\s\-_]+$",
+            cmd_clean,
+            re.IGNORECASE,
+        ):
+            return CommandAnalysisResult(
+                status=CommandSafetyStatus.ALLOWED,
+                risk_level=RiskLevel.LOW,
+                reason="Temporary process-scoped execution policy change",
+                command=cmd_clean,
+                detected_patterns=[],
+            )
+
+        # Check 2.5: Local ONNX Command & Prompt-Injection Safety Guard (Layer-2 ML Firewall)
+        try:
+            from seyal_ai.models import get_safety_guard
+
+            guard = get_safety_guard()
+            if guard is not None:
+                verdict = guard.predict(cmd_clean)
+                ml_status = verdict.get("safety_status", "allowed")
+                threat = verdict.get("threat_category", "unknown")
+                conf = float(verdict.get("status_confidence", 0.0))
+                if ml_status == "blocked":
+                    log.warning("ONNX SafetyGuard blocked command: %s (threat=%s, conf=%.3f)", cmd_clean, threat, conf)
+                    return CommandAnalysisResult(
+                        status=CommandSafetyStatus.BLOCKED,
+                        risk_level=RiskLevel.CRITICAL,
+                        reason=f"Blocked by local AI safety guard ({threat}, conf={conf:.2f})",
+                        command=cmd_clean,
+                        detected_patterns=[f"onnx:{threat}"],
+                        suggested_action="Refuse execution for safety.",
+                    )
+                if ml_status == "confirm":
+                    log.info("ONNX SafetyGuard escalated command for confirmation: %s (threat=%s, conf=%.3f)", cmd_clean, threat, conf)
+                    return CommandAnalysisResult(
+                        status=CommandSafetyStatus.CONFIRM_REQUIRED,
+                        risk_level=RiskLevel.HIGH,
+                        reason=f"Local AI safety guard requires confirmation ({threat}, conf={conf:.2f})",
+                        command=cmd_clean,
+                        detected_patterns=[f"onnx:{threat}"],
+                        suggested_action="Prompt the user for explicit confirmation before executing.",
+                    )
+        except Exception as err:
+            log.debug("ONNX SafetyGuard check notice: %s", err)
+
+        # Check 3: Known safe commands (only when no shell chaining/redirection operators are present)
         cmd_lower = cmd_clean.lower()
-        for safe_prefix in _SAFE_COMMAND_PREFIXES:
-            if cmd_lower == safe_prefix.lower() or cmd_lower.startswith(safe_prefix.lower() + " "):
-                return CommandAnalysisResult(
-                    status=CommandSafetyStatus.ALLOWED,
-                    risk_level=RiskLevel.LOW,
-                    reason=f"Safe diagnostic/query command matching '{safe_prefix}'",
-                    command=cmd_clean,
-                    detected_patterns=[],
-                )
+        if not has_shell_operators:
+            for safe_prefix in _SAFE_COMMAND_PREFIXES:
+                if cmd_lower == safe_prefix.lower() or cmd_lower.startswith(safe_prefix.lower() + " "):
+                    return CommandAnalysisResult(
+                        status=CommandSafetyStatus.ALLOWED,
+                        risk_level=RiskLevel.LOW,
+                        reason=f"Safe diagnostic/query command matching '{safe_prefix}'",
+                        command=cmd_clean,
+                        detected_patterns=[],
+                    )
 
         # Check 4: General command default (Medium risk)
         return CommandAnalysisResult(

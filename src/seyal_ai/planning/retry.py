@@ -42,10 +42,13 @@ _TRANSIENT_ERROR_KEYWORDS = [
 
 # Fallback mappings: tool -> alternative tool
 _TOOL_FALLBACK_MAP: dict[str, list[str]] = {
-    "convert_document": ["print_to_pdf", "shell_execute"],
-    "read_webpage": ["browser_navigate", "search_web"],
-    "launch_app": ["shell_execute"],
-    "send_file": ["transfer_file_adb", "save_to_shared_folder"],
+    "convert_document": ["print_to_pdf", "execute_command"],
+    "read_webpage": ["navigate_web", "search_web"],
+    "read_web_page": ["navigate_web", "search_web"],
+    "launch_app": ["open_application", "execute_command"],
+    "open_application": ["execute_command"],
+    "send_file": ["transfer_file_cross_device", "handoff_task"],
+    "transfer_file": ["transfer_file_cross_device", "handoff_task"],
 }
 
 

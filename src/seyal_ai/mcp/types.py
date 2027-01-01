@@ -29,6 +29,7 @@ class McpServerConfig(BaseModel):
     id: str
     name: str
     description: str
+    icon: str = "🔌"
     command: str
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)

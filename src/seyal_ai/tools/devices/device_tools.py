@@ -14,15 +14,15 @@ from __future__ import annotations
 import contextlib
 from typing import Any
 
-from seyal_ai.devices.manager import UnifiedDeviceManager
+from seyal_ai.devices.manager import UnifiedDeviceManager, get_device_manager
 from seyal_ai.devices.types import DeviceStatusEnum
 from seyal_ai.tools.base import BaseTool, RiskLevel, TargetDevice, ToolResult
 from seyal_ai.utils.logging import get_logger
 
 log = get_logger("tools.devices")
 
-# Shared default manager
-_default_device_manager = UnifiedDeviceManager()
+# Shared default manager unified across tools, Brain, and REST endpoints
+_default_device_manager = get_device_manager()
 
 
 # ---------------------------------------------------------------------------

@@ -599,7 +599,7 @@ class TestVoiceConfig:
         vad = VoiceVADSettings()
         assert vad.threshold == 0.5
         assert vad.min_speech_ms == 250
-        assert vad.energy_threshold == 300
+        assert vad.energy_threshold == 240
 
     def test_voice_stt_settings_defaults(self):
         from seyal_ai.core.config import VoiceSTTSettings
@@ -669,7 +669,9 @@ class TestVoiceErrorHandling:
         assert tts._fallback_provider is not None
 
         tts._provider.synthesize = AsyncMock(side_effect=TTSError("edge down"))
-        tts._fallback_provider.synthesize = AsyncMock(side_effect=TTSError("pyttsx3 down"))
+        tts._fallback_provider.synthesize = AsyncMock(side_effect=TTSError("winrt down"))
+        if getattr(tts, "_secondary_fallback_provider", None) is not None:
+            tts._secondary_fallback_provider.synthesize = AsyncMock(side_effect=TTSError("sapi5 down"))
 
         with pytest.raises(TTSError):
             await tts.synthesize("hello")

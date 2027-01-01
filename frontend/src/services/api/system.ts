@@ -58,11 +58,6 @@ export const systemApi = {
     return data;
   },
 
-  async purgeConversations(): Promise<{ success: boolean; message: string }> {
-    const { data } = await apiClient.post('/system/data/purge-conversations');
-    return data;
-  },
-
   async wipeUserKnowledge(): Promise<{ success: boolean; message: string }> {
     const { data } = await apiClient.post('/system/data/wipe-knowledge');
     return data;

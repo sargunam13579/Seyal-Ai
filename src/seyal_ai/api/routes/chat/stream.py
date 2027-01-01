@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from typing import Any
 
 from fastapi import File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
@@ -13,7 +12,6 @@ from fastapi.responses import StreamingResponse
 from seyal_ai.utils.logging import get_logger
 
 from .extractors import extract_file_content
-from .persistence import _persist_chat_turn
 
 log = get_logger("api.chat.stream")
 
@@ -44,7 +42,13 @@ async def chat_stream(
                 detail=f"Seyal AI Brain failed to initialize: {error}",
             ) from error
 
-    if not brain._router.has_providers:
+    user_preview = message.strip()
+    can_run_offline = bool(
+        user_preview
+        and hasattr(brain, "offline_manager")
+        and brain.offline_manager.can_handle_locally(user_preview)
+    )
+    if not brain._router.has_providers and not can_run_offline:
         raise HTTPException(
             status_code=503,
             detail="No LLM providers available. Please configure at least one API key.",
@@ -67,15 +71,18 @@ async def chat_stream(
         final_input = user_message
 
     active_conversation_id = conversation_id or str(uuid.uuid4())
-    uploaded_filenames = [f.filename or "uploaded_file" for f in files] if files else []
 
     async def event_generator():
-        t0 = asyncio.get_event_loop().time()
         yield f"data: {json.dumps({'type': 'start', 'conversation_id': active_conversation_id})}\n\n"
         full_chunks = []
         try:
             from seyal_ai.core.orchestrator import _requires_tools
-            if _requires_tools(final_input):
+            is_multi_step = (
+                hasattr(brain, "task_manager")
+                and brain.task_manager is not None
+                and brain.task_manager.is_multi_step_goal(final_input)
+            )
+            if _requires_tools(final_input) or is_multi_step:
                 # Provide immediate live progress indicator so user doesn't see a blank frozen screen
                 init_notice = "Working on your request...\n\n"
                 full_chunks.append(init_notice)
@@ -115,36 +122,8 @@ async def chat_stream(
             full_chunks.append(fallback)
             yield f"data: {json.dumps({'type': 'chunk', 'text': fallback})}\n\n"
 
-        elapsed_ms = int((asyncio.get_event_loop().time() - t0) * 1000)
         response_text = "".join(full_chunks)
         yield f"data: {json.dumps({'type': 'done', 'conversation_id': active_conversation_id, 'full_response': response_text})}\n\n"
-
-        # Model and tool call information snapshot
-        model_used = None
-        try:
-            tier = brain._classify_tier(final_input)
-            _, model_used = brain._router._resolve_provider_and_model(tier)
-        except Exception:
-            pass
-
-        current_tools: list[dict[str, Any]] = []
-        if hasattr(brain, "_orchestrator") and getattr(brain._orchestrator, "last_tool_calls", None):
-            current_tools = list(brain._orchestrator.last_tool_calls)
-
-        # Background persistence & title service
-        asyncio.create_task(
-            _persist_chat_turn(
-                target_conv_id=active_conversation_id,
-                user_message=user_message,
-                file_names=uploaded_filenames,
-                response_text=response_text,
-                brain=brain,
-                file_context=file_context,
-                model_used=model_used,
-                executed_tools=current_tools,
-                latency_ms=elapsed_ms,
-            )
-        )
 
     return StreamingResponse(
         event_generator(),

@@ -1,8 +1,8 @@
-import { render, act } from '@testing-library/react'
+import { render, act, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import React from 'react'
 
-// 1. Mock SeyalAiContext & VoiceContext state
+// Mock SeyalAiContext & VoiceContext state
 interface MessageItem {
   id: string
   role: 'user' | 'assistant'
@@ -12,12 +12,21 @@ interface MessageItem {
 
 let messagesState: MessageItem[] = []
 let transcriptListeners: Array<(text: string) => void> = []
+let textInputOpenState = false
 
 const mockSetComputerUseMessages = vi.fn((updater: any) => {
   if (typeof updater === 'function') {
     messagesState = updater(messagesState)
   } else {
     messagesState = updater
+  }
+})
+
+const mockSetIsTextInputPopupOpen = vi.fn((updater: any) => {
+  if (typeof updater === 'function') {
+    textInputOpenState = updater(textInputOpenState)
+  } else {
+    textInputOpenState = updater
   }
 })
 
@@ -28,12 +37,11 @@ vi.mock('../context/SeyalAiContext', () => ({
     computerUseConversationId: 'test-conv-1',
     setComputerUseConversationId: vi.fn(),
     addActivity: vi.fn(),
-    identity: { user_name: 'Sargunam' },
+    identity: { user_name: 'TestUser' },
     setActiveConversationId: vi.fn(),
-    refreshConversations: vi.fn(),
     isHeroLogoOpen: false,
-    isTextInputPopupOpen: false,
-    setIsTextInputPopupOpen: vi.fn(),
+    isTextInputPopupOpen: textInputOpenState,
+    setIsTextInputPopupOpen: mockSetIsTextInputPopupOpen,
     userProfileAvatar: null,
     isTaskExecuting: false,
     setIsTaskExecuting: vi.fn(),
@@ -44,17 +52,31 @@ vi.mock('../context/SeyalAiContext', () => ({
   }),
 }))
 
+let isListeningState = false
+let isMutedState = false
+let isSpeakingState = false
+const mockStartListening = vi.fn(() => { isListeningState = true })
+const mockStartContinuousListening = vi.fn(() => { isListeningState = true })
+const mockStopListening = vi.fn(() => { isListeningState = false })
+const mockStopSpeaking = vi.fn(() => { isSpeakingState = false })
+const mockSetIsMuted = vi.fn((muted: boolean) => { isMutedState = muted })
+const mockToggleMute = vi.fn(() => { isMutedState = !isMutedState })
+
 vi.mock('../context/VoiceContext', () => ({
   useVoice: () => ({
-    isSpeaking: false,
+    voiceState: isSpeakingState ? 'speaking' : isListeningState ? 'listening' : 'idle',
+    isListening: isListeningState,
+    isSpeaking: isSpeakingState,
     isUserSpeaking: false,
     interimTranscript: '',
-    startListening: vi.fn(),
+    startListening: mockStartListening,
+    startContinuousListening: mockStartContinuousListening,
+    stopListening: mockStopListening,
     speakInstant: vi.fn(),
     speakAssistantResponse: vi.fn(),
     preloadAssistantAudio: vi.fn(),
     getNextTurnId: vi.fn(() => 1),
-    stopSpeaking: vi.fn(),
+    stopSpeaking: mockStopSpeaking,
     setProcessing: vi.fn(),
     registerBargeInHandler: vi.fn(() => () => {}),
     registerTranscriptHandler: (handler: (text: string) => void) => {
@@ -63,53 +85,112 @@ vi.mock('../context/VoiceContext', () => ({
         transcriptListeners = transcriptListeners.filter((h) => h !== handler)
       }
     },
-    isMuted: false,
-    toggleMute: vi.fn(),
+    isMuted: isMutedState,
+    setIsMuted: mockSetIsMuted,
+    toggleMute: mockToggleMute,
     autoListen: true,
   }),
 }))
 
+const mockRunComputerUseStream = vi.fn(() => Promise.resolve())
+
 vi.mock('../services/api', () => ({
   api: {
     sendComputerUsePromptStream: vi.fn(() => Promise.resolve()),
-    runComputerUseStream: vi.fn(() => Promise.resolve()),
+    runComputerUseStream: (...args: any[]) => (mockRunComputerUseStream as any)(...args),
     getComputerUseStatus: vi.fn(() => Promise.resolve({ status: 'idle', is_busy: false })),
     stopComputerUse: vi.fn(() => Promise.resolve()),
     steerComputerUse: vi.fn(() => Promise.resolve()),
   },
 }))
 
-// Import the actual React Component under test
 import { ConvoComputerUseAgentView } from '../features/computer_agent/ConvoComputerUseAgentView'
 
-describe('ConvoComputerUseAgentView — Real Component Integration Test (React Testing Library)', () => {
+describe('ConvoComputerUseAgentView — Pure Voice-Only HUD + Bottom-Right Text Popup', () => {
   beforeEach(() => {
     messagesState = []
     transcriptListeners = []
+    textInputOpenState = false
+    isListeningState = false
+    isMutedState = false
+    isSpeakingState = false
     mockSetComputerUseMessages.mockClear()
+    mockSetIsTextInputPopupOpen.mockClear()
+    mockStartListening.mockClear()
+    mockStartContinuousListening.mockClear()
+    mockStopListening.mockClear()
+    mockStopSpeaking.mockClear()
+    mockSetIsMuted.mockClear()
+    mockToggleMute.mockClear()
+    mockRunComputerUseStream.mockClear()
     vi.clearAllMocks()
   })
 
-  it('verifies real component creates exactly 1 user bubble when speech is received (Fails if duplicate listener bug exists)', () => {
-    // 1. Mount the REAL React Component
-    render(<ConvoComputerUseAgentView />)
+  it('renders zero text conversation bubbles and dispatches voice speech exactly once', () => {
+    const { queryByText, getByTestId } = render(<ConvoComputerUseAgentView />)
 
-    // 2. Simulate User speaking ONCE into microphone
+    expect(getByTestId('voice-only-hud')).toBeInTheDocument()
+
     act(() => {
       transcriptListeners.forEach((handler) => {
         handler('Chrome open pannu')
       })
     })
 
-    // 3. Check Real Component state:
-    // User spoke 1 time, so exactly 1 user message bubble must be created!
-    const userBubbles = messagesState.filter((m) => m.role === 'user')
-    expect(userBubbles).toHaveLength(1)
-    expect(userBubbles[0].content).toBe('Chrome open pannu')
-    expect(userBubbles[0].role).toBe('user')
+    // Zero text bubbles shown on screen in Voice-Only mode
+    expect(queryByText('Chrome open pannu')).toBeNull()
+    expect(mockRunComputerUseStream).toHaveBeenCalledTimes(1)
+  })
 
-    // Also verify assistant response placeholder is mounted cleanly (1 assistant bubble)
-    const assistantBubbles = messagesState.filter((m) => m.role === 'assistant')
-    expect(assistantBubbles).toHaveLength(1)
+  it('keeps bottom-right text input popup collapsed by default and opens on toggle click', () => {
+    textInputOpenState = false
+    const { getByTestId } = render(<ConvoComputerUseAgentView />)
+
+    expect(document.querySelector('input[data-seyal-input="true"]')).toBeNull()
+    const keyboardBtn = getByTestId('keyboard-fallback-toggle')
+    expect(keyboardBtn).toBeInTheDocument()
+
+    fireEvent.click(keyboardBtn)
+    expect(mockSetIsTextInputPopupOpen).toHaveBeenCalledWith(true)
+  })
+
+  it('closes expanded bottom-right text input popup on Close button click and Escape keydown', () => {
+    textInputOpenState = true
+    const { getByTestId } = render(<ConvoComputerUseAgentView />)
+
+    const inputEl = document.querySelector('input[data-seyal-input="true"]')
+    expect(inputEl).not.toBeNull()
+
+    fireEvent.click(getByTestId('close-text-input-btn'))
+    expect(mockSetIsTextInputPopupOpen).toHaveBeenCalledWith(false)
+
+    mockSetIsTextInputPopupOpen.mockClear()
+    fireEvent.keyDown(inputEl as HTMLInputElement, { key: 'Escape' })
+    expect(mockSetIsTextInputPopupOpen).toHaveBeenCalledWith(false)
+  })
+
+  it('toggles mic cleanly when muted/listening and immediately stops speech when speaking', () => {
+    isMutedState = true
+    isListeningState = false
+    const { getByTestId, rerender } = render(<ConvoComputerUseAgentView />)
+
+    fireEvent.click(getByTestId('voice-dock-mic-btn'))
+    expect(mockSetIsMuted).toHaveBeenCalledWith(false)
+    expect(mockStartContinuousListening).toHaveBeenCalledTimes(1)
+    expect(isMutedState).toBe(false)
+    expect(isListeningState).toBe(true)
+
+    rerender(<ConvoComputerUseAgentView />)
+    fireEvent.click(getByTestId('voice-dock-mic-btn'))
+    expect(mockStopListening).toHaveBeenCalledTimes(1)
+    expect(mockSetIsMuted).toHaveBeenCalledWith(true)
+
+    isSpeakingState = true
+    isListeningState = false
+    isMutedState = false
+    rerender(<ConvoComputerUseAgentView />)
+    fireEvent.click(getByTestId('voice-dock-mic-btn'))
+    expect(mockStopSpeaking).toHaveBeenCalled()
+    expect(isSpeakingState).toBe(false)
   })
 })

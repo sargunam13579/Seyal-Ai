@@ -1,10 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Laptop,
   RefreshCw,
   CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import { api } from '../../../services/api';
+import { settingsApi } from '../../../services/api/settings';
 import { useSeyalAi } from '../../../context/SeyalAiContext';
 import {
   defaultControlConfig,
@@ -31,7 +33,6 @@ export const ComputerAwarenessTab: React.FC = () => {
   >('all');
   const [permissionsState, setPermissionsState] = useState<Record<string, any>>({});
   const [isUpdatingPermission, setIsUpdatingPermission] = useState<Record<string, boolean>>({});
-  const [autoUpdateAwareness, setAutoUpdateAwareness] = useState<boolean>(true);
   const [isLiveUpdateActive, setIsLiveUpdateActive] = useState<boolean>(false);
 
   // Computer Control Tuning Settings
@@ -45,7 +46,10 @@ export const ComputerAwarenessTab: React.FC = () => {
   });
 
   // Action status / feedback toast
-  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: 'info' | 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [newBlacklistApp, setNewBlacklistApp] = useState<string>('');
 
   // Live Screen Vision Test Snapshot state
@@ -53,12 +57,49 @@ export const ComputerAwarenessTab: React.FC = () => {
   const [screenObservation, setScreenObservation] = useState<{
     active_window: string;
     detected_elements_count: number;
+    masked_regions_count?: number;
+    image_mime?: string;
     screen_width: number;
     screen_height: number;
     som_base64_image?: string;
     base64_image?: string;
     timestamp: number;
   } | null>(null);
+
+  const feedbackTimerRef = useRef<number | null>(null);
+  const keystrokeDebounceRef = useRef<number | null>(null);
+  const livePollInFlightRef = useRef<boolean>(false);
+
+  const showFeedback = useCallback(
+    (message: string, type: 'info' | 'success' | 'error' = 'info', autoClearMs?: number) => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+      setActionFeedback({ type, message });
+      if (autoClearMs && autoClearMs > 0) {
+        feedbackTimerRef.current = window.setTimeout(() => {
+          setActionFeedback(null);
+          feedbackTimerRef.current = null;
+        }, autoClearMs);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+      if (keystrokeDebounceRef.current !== null) window.clearTimeout(keystrokeDebounceRef.current);
+    };
+  }, []);
+
+  const persistControlPatch = useCallback((patch: Partial<ComputerControlConfig>) => {
+    void settingsApi.updateComputerControlSettings(patch).catch((err) => {
+      console.warn('Failed to persist computer control setting to backend:', err);
+      showFeedback('Could not persist setting to backend.', 'error', 4000);
+    });
+  }, [showFeedback]);
 
   const updateControlConfig = <K extends keyof ComputerControlConfig>(
     key: K,
@@ -73,11 +114,30 @@ export const ComputerAwarenessTab: React.FC = () => {
       }
       return updated;
     });
+
+    if (key === 'keystrokeDelayMs') {
+      if (keystrokeDebounceRef.current !== null) {
+        window.clearTimeout(keystrokeDebounceRef.current);
+      }
+      keystrokeDebounceRef.current = window.setTimeout(() => {
+        persistControlPatch({ keystrokeDelayMs: val as number });
+        keystrokeDebounceRef.current = null;
+      }, 250);
+    } else {
+      persistControlPatch({ [key]: val } as Partial<ComputerControlConfig>);
+    }
   };
 
   const handleAddBlacklistApp = () => {
     const trimmed = newBlacklistApp.trim();
-    if (!trimmed || controlConfig.blacklistedApps.includes(trimmed)) return;
+    if (!trimmed) return;
+    const alreadyExists = controlConfig.blacklistedApps.some(
+      (existing) => existing.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (alreadyExists) {
+      setNewBlacklistApp('');
+      return;
+    }
     updateControlConfig('blacklistedApps', [...controlConfig.blacklistedApps, trimmed]);
     setNewBlacklistApp('');
   };
@@ -89,7 +149,28 @@ export const ComputerAwarenessTab: React.FC = () => {
     );
   };
 
-  const loadAwarenessAndPermissions = async (forceScan: boolean = false) => {
+  const applyLiveTelemetrySnapshot = useCallback((live: any) => {
+    if (!live) return;
+    setAwarenessData((prev: any) => {
+      if (!prev) return live;
+      return {
+        ...prev,
+        running_apps_count: live.running_apps_count,
+        open_windows_count: live.open_windows_count,
+        running_apps: live.running_apps,
+        open_windows: live.open_windows,
+        last_scan_iso: live.last_scan_iso,
+        system_info: {
+          ...prev.system_info,
+          ram: live.system_info?.ram || prev.system_info?.ram,
+          battery: live.system_info?.battery !== undefined ? live.system_info.battery : prev.system_info?.battery,
+          cpu: live.system_info?.cpu || prev.system_info?.cpu,
+        },
+      };
+    });
+  }, []);
+
+  const loadAwarenessAndPermissions = useCallback(async (forceScan: boolean = false) => {
     if (forceScan) {
       setIsScanningAwareness(true);
     } else {
@@ -113,52 +194,87 @@ export const ComputerAwarenessTab: React.FC = () => {
           detail: `Discovered ${awareness?.installed_apps_count || 0} installed apps, ${awareness?.running_apps_count || 0} running processes`,
           status: 'success',
         });
+        showFeedback(
+          `Scan complete: ${awareness?.installed_apps_count || 0} installed apps, ${awareness?.open_windows_count || 0} open windows.`,
+          'success',
+          3500
+        );
       }
     } catch (err: any) {
       console.error('Failed to fetch laptop awareness / permissions:', err);
+      if (forceScan) {
+        showFeedback(`Scan failed: ${err?.message || err}`, 'error', 4000);
+      }
     } finally {
       setIsLoadingAwareness(false);
       setIsScanningAwareness(false);
     }
-  };
+  }, [addActivity, showFeedback]);
 
   useEffect(() => {
-    loadAwarenessAndPermissions(false);
-  }, []);
+    void loadAwarenessAndPermissions(false);
+    settingsApi
+      .getComputerControlSettings()
+      .then((resp) => {
+        if (resp) {
+          const merged = { ...defaultControlConfig, ...resp };
+          setControlConfig(merged);
+          try {
+            localStorage.setItem('seyal_computer_control_config', JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch((err) => console.warn('Could not load backend computer control settings:', err));
+  }, [loadAwarenessAndPermissions]);
 
-  // Live Telemetry Auto-Polling ONLY when isLiveUpdateActive is TRUE
+  // Live Telemetry Auto-Polling ONLY when isLiveUpdateActive is TRUE (fetches immediately + every 4s)
   useEffect(() => {
     if (!isLiveUpdateActive) return;
 
-    const interval = setInterval(async () => {
+    let cancelled = false;
+    const pollTick = async () => {
+      if (livePollInFlightRef.current) return;
+      livePollInFlightRef.current = true;
       try {
         const live = await api.getLiveTelemetry();
-        if (live) {
-          setAwarenessData((prev: any) => {
-            if (!prev) return live;
-            return {
-              ...prev,
-              running_apps_count: live.running_apps_count,
-              open_windows_count: live.open_windows_count,
-              running_apps: live.running_apps,
-              open_windows: live.open_windows,
-              last_scan_iso: live.last_scan_iso,
-              system_info: {
-                ...prev.system_info,
-                ram: live.system_info?.ram || prev.system_info?.ram,
-                battery: live.system_info?.battery || prev.system_info?.battery,
-                cpu: live.system_info?.cpu || prev.system_info?.cpu,
-              },
-            };
-          });
+        if (!cancelled && live) {
+          applyLiveTelemetrySnapshot(live);
         }
       } catch (err) {
         console.warn('Live telemetry polling tick failed:', err);
+      } finally {
+        livePollInFlightRef.current = false;
       }
+    };
+
+    void pollTick();
+    const interval = window.setInterval(() => {
+      void pollTick();
     }, 4000);
 
-    return () => clearInterval(interval);
-  }, [isLiveUpdateActive]);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [isLiveUpdateActive, applyLiveTelemetrySnapshot]);
+
+  // Periodic Background Awareness Sync when autoUpdateAwareness is enabled (every 60s when not live polling)
+  useEffect(() => {
+    if (!controlConfig.autoUpdateAwareness || isLiveUpdateActive) return;
+
+    const bgInterval = window.setInterval(async () => {
+      try {
+        const live = await api.getLiveTelemetry();
+        applyLiveTelemetrySnapshot(live);
+      } catch (err) {
+        console.debug('Background awareness refresh notice:', err);
+      }
+    }, 60000);
+
+    return () => window.clearInterval(bgInterval);
+  }, [controlConfig.autoUpdateAwareness, isLiveUpdateActive, applyLiveTelemetrySnapshot]);
 
   const handleTogglePermission = async (scope: string, currentGranted: boolean) => {
     setIsUpdatingPermission((prev) => ({ ...prev, [scope]: true }));
@@ -175,72 +291,138 @@ export const ComputerAwarenessTab: React.FC = () => {
           last_accessed_by: res.last_accessed_by || prev[scope]?.last_accessed_by,
         },
       }));
-    } catch (err) {
+      showFeedback(
+        `Permission '${scope}' ${nextGranted ? 'enabled (allow)' : 'blocked'}.`,
+        'success',
+        2500
+      );
+    } catch (err: any) {
       console.error(`Failed to toggle permission for ${scope}:`, err);
+      showFeedback(
+        `Failed to update permission '${scope}': ${err?.response?.data?.detail || err?.message || err}`,
+        'error',
+        4000
+      );
     } finally {
       setIsUpdatingPermission((prev) => ({ ...prev, [scope]: false }));
     }
   };
 
-  // Direct Laptop Actions
+  // Direct Laptop Actions (wired to real backend /api/computer-use/action primitives with guardrail enforcement)
+  const refreshLiveSoon = useCallback(
+    (delayMs: number) => {
+      window.setTimeout(async () => {
+        try {
+          const live = await api.getLiveTelemetry();
+          applyLiveTelemetrySnapshot(live);
+        } catch {
+          // ignore
+        }
+      }, delayMs);
+    },
+    [applyLiveTelemetrySnapshot]
+  );
+
   const handleLaunchApp = async (appName: string) => {
-    setActionFeedback(`Launching ${appName}...`);
+    showFeedback(`Launching ${appName}...`, 'info');
     try {
-      const electron = (window as any).electronAPI;
-      if (electron?.openApp) {
-        await electron.openApp(appName);
-      } else {
-        await api.executeLaptopTool('launch_app', { app_name: appName });
+      const res = await api.executeDirectAction({
+        action_type: 'open_app',
+        app_name: appName,
+      });
+      if (res && res.success === false) {
+        showFeedback(res.error || `Failed to launch ${appName}.`, 'error', 4500);
+        return;
       }
-      setActionFeedback(`Successfully launched ${appName}.`);
-      setTimeout(() => {
-        loadAwarenessAndPermissions(false);
-        setActionFeedback(null);
-      }, 2000);
+      showFeedback(`Launched ${appName}.`, 'success', 3000);
+      refreshLiveSoon(1500);
     } catch (err: any) {
-      setActionFeedback(`Failed to launch ${appName}: ${err?.message || err}`);
-      setTimeout(() => setActionFeedback(null), 4000);
+      showFeedback(
+        `Failed to launch ${appName}: ${err?.response?.data?.detail || err?.message || err}`,
+        'error',
+        4500
+      );
     }
   };
 
   const handleFocusWindow = async (windowTitle: string) => {
-    setActionFeedback(`Focusing window '${windowTitle}'...`);
+    showFeedback(`Focusing window '${windowTitle}'...`, 'info');
     try {
-      await api.executeLaptopTool('focus_window', { window_title: windowTitle });
-      setActionFeedback(`Brought '${windowTitle}' to foreground.`);
-      setTimeout(() => {
-        loadAwarenessAndPermissions(false);
-        setActionFeedback(null);
-      }, 1500);
+      const res = await api.executeDirectAction({
+        action_type: 'focus_window',
+        app_name: windowTitle,
+        text: windowTitle,
+      });
+      if (res && res.success === false) {
+        showFeedback(res.error || `Could not focus window '${windowTitle}'.`, 'error', 4000);
+        return;
+      }
+      showFeedback(`Brought '${windowTitle}' to foreground.`, 'success', 2500);
+      refreshLiveSoon(1000);
     } catch (err: any) {
-      setActionFeedback(`Failed to focus window: ${err?.message || err}`);
-      setTimeout(() => setActionFeedback(null), 3000);
+      showFeedback(
+        `Failed to focus window: ${err?.response?.data?.detail || err?.message || err}`,
+        'error',
+        4000
+      );
     }
   };
 
   const handleCloseWindow = async (windowTitle: string) => {
-    setActionFeedback(`Closing window '${windowTitle}'...`);
+    showFeedback(`Closing window '${windowTitle}'...`, 'info');
     try {
-      await api.executeLaptopTool('close_window', { window_title: windowTitle });
-      setActionFeedback(`Closed '${windowTitle}'.`);
-      setTimeout(() => {
-        loadAwarenessAndPermissions(false);
-        setActionFeedback(null);
-      }, 1500);
+      const res = await api.executeDirectAction({
+        action_type: 'window_close',
+        app_name: windowTitle,
+        text: windowTitle,
+      });
+      if (res && (res.success === false || res.skipped)) {
+        showFeedback(
+          res.error || res.reason || `Could not close '${windowTitle}'.`,
+          'error',
+          4000
+        );
+        return;
+      }
+      showFeedback(`Closed '${windowTitle}'.`, 'success', 2500);
+      refreshLiveSoon(1200);
     } catch (err: any) {
-      setActionFeedback(`Failed to close window: ${err?.message || err}`);
-      setTimeout(() => setActionFeedback(null), 3000);
+      showFeedback(
+        `Failed to close window: ${err?.response?.data?.detail || err?.message || err}`,
+        'error',
+        4000
+      );
     }
   };
 
   const handleCaptureScreenSnapshot = async () => {
     setIsCapturingScreen(true);
-    setActionFeedback('Capturing screen and grounding UI elements...');
+    showFeedback('Capturing screen and grounding UI elements...', 'info');
     try {
-      const obs = await api.observeScreenState(controlConfig.somGroundingTags);
+      const obs = await api.observeScreenState(
+        controlConfig.somGroundingTags,
+        controlConfig.maskSensitiveInputFields
+      );
+      if (obs?.blocked) {
+        setScreenObservation(null);
+        showFeedback(
+          obs.error || 'Screen capture blocked because the active window is protected/blacklisted.',
+          'error',
+          5000
+        );
+        return;
+      }
       if (obs) {
         setScreenObservation(obs);
-        setActionFeedback(`Screen captured: ${obs.screen_width}x${obs.screen_height} with ${obs.detected_elements_count} UI elements detected.`);
+        const maskNote =
+          (obs.masked_regions_count ?? 0) > 0
+            ? `, ${obs.masked_regions_count} sensitive region(s) blurred`
+            : '';
+        showFeedback(
+          `Screen captured: ${obs.screen_width}x${obs.screen_height} with ${obs.detected_elements_count} UI elements detected${maskNote}.`,
+          'success',
+          5000
+        );
         addActivity({
           type: 'tool_exec',
           title: 'Vision Observation Captured',
@@ -250,10 +432,13 @@ export const ComputerAwarenessTab: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Screen capture test failed:', err);
-      setActionFeedback(`Perception test failed: ${err?.response?.data?.detail || err?.message || err}`);
+      showFeedback(
+        `Perception test failed: ${err?.response?.data?.detail || err?.message || err}`,
+        'error',
+        5000
+      );
     } finally {
       setIsCapturingScreen(false);
-      setTimeout(() => setActionFeedback(null), 5000);
     }
   };
 
@@ -347,9 +532,25 @@ export const ComputerAwarenessTab: React.FC = () => {
       <div className="p-8 sm:p-10 space-y-7 w-full">
         {/* Action Feedback Banner */}
         {actionFeedback && (
-          <div className="p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono flex items-center gap-2 animate-fadeIn shadow-md">
-            <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span>{actionFeedback}</span>
+          <div
+            className={`p-3.5 rounded-xl border text-xs font-mono flex items-center gap-2 animate-fadeIn shadow-md ${
+              actionFeedback.type === 'error'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                : actionFeedback.type === 'success'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
+            }`}
+          >
+            {actionFeedback.type === 'error' ? (
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            ) : (
+              <CheckCircle2
+                className={`w-4 h-4 shrink-0 ${
+                  actionFeedback.type === 'success' ? 'text-emerald-400' : 'text-cyan-400'
+                }`}
+              />
+            )}
+            <span>{actionFeedback.message}</span>
           </div>
         )}
 
@@ -414,8 +615,8 @@ export const ComputerAwarenessTab: React.FC = () => {
             permissionsState={permissionsState}
             isUpdatingPermission={isUpdatingPermission}
             onTogglePermission={handleTogglePermission}
-            autoUpdateAwareness={autoUpdateAwareness}
-            setAutoUpdateAwareness={setAutoUpdateAwareness}
+            autoUpdateAwareness={controlConfig.autoUpdateAwareness}
+            setAutoUpdateAwareness={(val) => updateControlConfig('autoUpdateAwareness', val)}
           />
         )}
 

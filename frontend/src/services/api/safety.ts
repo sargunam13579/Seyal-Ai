@@ -24,6 +24,11 @@ export const safetyApi = {
     return data;
   },
 
+  async setPermissionsBatch(modes: Record<string, 'allow' | 'ask' | 'block'>): Promise<any> {
+    const { data } = await apiClient.post('/permissions/batch', { modes });
+    return data;
+  },
+
   async grantPermission(scope: string): Promise<any> {
     const { data } = await apiClient.post('/permissions/grant', { scope });
     return data;
@@ -51,8 +56,13 @@ export const safetyApi = {
   },
 
   async cancelTask(taskId: string, reason: string = 'User requested cancellation'): Promise<any> {
-    const { data } = await apiClient.post(`/tasks/${taskId}/cancel`, { reason });
+    const { data } = await apiClient.post(`/tasks/${encodeURIComponent(taskId)}/cancel`, { reason });
     return data;
+  },
+
+  async purgeFinishedTasks(): Promise<{ purged: number; count: number; tasks: any[] }> {
+    const { data } = await apiClient.delete('/tasks/finished');
+    return data || { purged: 0, count: 0, tasks: [] };
   },
 
   async emergencyStopTasks(reason: string = 'EMERGENCY STOP triggered via Task Manager UI'): Promise<any> {
@@ -61,7 +71,7 @@ export const safetyApi = {
   },
 
   async updateTaskPermission(taskId: string, action: 'grant' | 'deny'): Promise<any> {
-    const { data } = await apiClient.post(`/tasks/${taskId}/permission`, { action });
+    const { data } = await apiClient.post(`/tasks/${encodeURIComponent(taskId)}/permission`, { action });
     return data;
   },
 

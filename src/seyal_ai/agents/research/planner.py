@@ -29,23 +29,25 @@ class ResearchPlanner:
             "Return strictly valid JSON without code fences."
         )
 
-        resp = await self._router.generate(
-            messages=[LLMMessage(role="user", content=prompt)],
-            tier=ModelTier.FAST,
-            temperature=0.2,
-        )
-
-        text = (resp.content or "").strip()
-        if text.startswith("```"):
-            text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        fallback_plan = {
+            "title": topic,
+            "queries": [topic, f"{topic} overview", f"{topic} latest developments"],
+            "key_aspects": ["Core definition", "Key trends", "Challenges"],
+        }
 
         try:
+            resp = await self._router.generate(
+                messages=[LLMMessage(role="user", content=prompt)],
+                tier=ModelTier.FAST,
+                temperature=0.2,
+            )
+            text = (resp.content or "").strip()
+            if text.startswith("```"):
+                text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
             plan = json.loads(text)
-        except Exception:
-            plan = {
-                "title": topic,
-                "queries": [topic, f"{topic} latest developments", f"{topic} analysis"],
-                "key_aspects": ["Core definition", "Key trends", "Challenges"],
-            }
-
-        return plan
+            if not isinstance(plan, dict) or not plan.get("queries"):
+                return fallback_plan
+            return plan
+        except Exception as exc:
+            log.debug("ResearchPlanner using deterministic fallback (%s)", exc)
+            return fallback_plan

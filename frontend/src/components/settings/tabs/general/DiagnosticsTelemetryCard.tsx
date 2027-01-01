@@ -15,7 +15,9 @@ import {
 
 interface DiagnosticsTelemetryCardProps {
   isBackendConnected: boolean;
-  diagnosticsLatency: number;
+  diagnosticsLatency: number | null;
+  processMemoryMb: number | null;
+  dbSizeMb: number | null;
   isProbing: boolean;
   onRunProbe: () => void;
   onOpenLogs: () => void;
@@ -28,6 +30,8 @@ interface DiagnosticsTelemetryCardProps {
 export const DiagnosticsTelemetryCard: React.FC<DiagnosticsTelemetryCardProps> = ({
   isBackendConnected,
   diagnosticsLatency,
+  processMemoryMb,
+  dbSizeMb,
   isProbing,
   onRunProbe,
   onOpenLogs,
@@ -36,6 +40,15 @@ export const DiagnosticsTelemetryCard: React.FC<DiagnosticsTelemetryCardProps> =
   cacheNotice,
   logsNotice,
 }) => {
+  const latencyRating =
+    diagnosticsLatency === null
+      ? 'Click Probe to measure'
+      : diagnosticsLatency < 50
+      ? '● Low Latency Excellent'
+      : diagnosticsLatency < 150
+      ? '● Healthy Response'
+      : '● Elevated Latency';
+
   return (
     <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800/80 shadow-sm space-y-4">
       <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
@@ -46,7 +59,7 @@ export const DiagnosticsTelemetryCard: React.FC<DiagnosticsTelemetryCardProps> =
           <div>
             <h3 className="text-sm font-semibold text-slate-100">System Diagnostics & Telemetry</h3>
             <p className="text-[11px] text-slate-400">
-              Real-time health telemetry, local RPC response latency, and database diagnostics
+              Live backend health telemetry, measured HTTP round-trip latency, and disk footprint
             </p>
           </div>
         </div>
@@ -62,39 +75,43 @@ export const DiagnosticsTelemetryCard: React.FC<DiagnosticsTelemetryCardProps> =
         </span>
       </div>
 
-      {/* Telemetry Metrics Grid */}
+      {/* Live Telemetry Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
           <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>RPC Latency</span>
+            <span>HTTP RPC Latency</span>
             <Wifi className="w-3.5 h-3.5 text-cyan-400" />
           </div>
           <div className="text-lg font-bold font-mono text-cyan-300">
-            {diagnosticsLatency} <span className="text-xs font-normal text-slate-400">ms</span>
+            {diagnosticsLatency !== null ? diagnosticsLatency : '—'}{' '}
+            <span className="text-xs font-normal text-slate-400">ms</span>
           </div>
-          <span className="text-[10px] text-emerald-400 font-mono">● Sub-15ms Excellent</span>
+          <span className="text-[10px] text-emerald-400 font-mono">{latencyRating}</span>
         </div>
 
         <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
           <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>WebSocket Link</span>
+            <span>API Link</span>
             <Zap className="w-3.5 h-3.5 text-amber-400" />
           </div>
           <div className="text-lg font-bold font-mono text-white">
-            0.0% <span className="text-xs font-normal text-slate-400">loss</span>
+            {isBackendConnected ? 'LIVE' : 'DOWN'}
           </div>
-          <span className="text-[10px] text-emerald-400 font-mono">● ws://127.0.0.1:8000</span>
+          <span className="text-[10px] text-emerald-400 font-mono">
+            ● {isBackendConnected ? '127.0.0.1:8000' : 'Disconnected'}
+          </span>
         </div>
 
         <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
           <div className="flex items-center justify-between text-[11px] text-slate-400">
-            <span>Node & Heap</span>
+            <span>Backend RSS RAM</span>
             <Cpu className="w-3.5 h-3.5 text-purple-400" />
           </div>
           <div className="text-lg font-bold font-mono text-white">
-            ~148 <span className="text-xs font-normal text-slate-400">MB</span>
+            {processMemoryMb !== null ? processMemoryMb.toFixed(1) : '—'}{' '}
+            <span className="text-xs font-normal text-slate-400">MB</span>
           </div>
-          <span className="text-[10px] text-slate-400 font-mono">Electron v30.x Active</span>
+          <span className="text-[10px] text-slate-400 font-mono">Live Python Process</span>
         </div>
 
         <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 space-y-1">
@@ -103,9 +120,10 @@ export const DiagnosticsTelemetryCard: React.FC<DiagnosticsTelemetryCardProps> =
             <HardDrive className="w-3.5 h-3.5 text-teal-400" />
           </div>
           <div className="text-lg font-bold font-mono text-white">
-            ~2.4 <span className="text-xs font-normal text-slate-400">MB</span>
+            {dbSizeMb !== null ? dbSizeMb.toFixed(2) : '—'}{' '}
+            <span className="text-xs font-normal text-slate-400">MB</span>
           </div>
-          <span className="text-[10px] text-teal-400 font-mono">● Indexed WAL Mode</span>
+          <span className="text-[10px] text-teal-400 font-mono">● Local SQLite WAL</span>
         </div>
       </div>
 

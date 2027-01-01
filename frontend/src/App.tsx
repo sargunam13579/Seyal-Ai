@@ -3,12 +3,16 @@ import { ArrowLeft } from 'lucide-react';
 import { SeyalAiProvider, useSeyalAi } from './context/SeyalAiContext';
 import { VoiceProvider, useVoice } from './context/VoiceContext';
 import { Header } from './components/layout/Header';
-import { Sidebar } from './components/layout/Sidebar';
 import { ConfirmationModal } from './shared';
 import { ConvoComputerUseAgentView } from './features/computer_agent';
 import { HeroAgentLogoOrb } from './features/computer_agent/HeroAgentLogoOrb';
 
 // Lazy-load secondary views for code-splitting and faster initial bundle startup
+const CameraVisionView = React.lazy(() => import('./components/views/CameraVisionView').then(m => ({ default: m.CameraVisionView })));
+const DocumentStudioView = React.lazy(() => import('./components/views/DocumentStudioView').then(m => ({ default: m.DocumentStudioView })));
+const BrowserResearchView = React.lazy(() => import('./components/views/BrowserResearchView').then(m => ({ default: m.BrowserResearchView })));
+const CreativeStudioView = React.lazy(() => import('./components/views/CreativeStudioView').then(m => ({ default: m.CreativeStudioView })));
+const AndroidControlView = React.lazy(() => import('./components/views/AndroidControlView').then(m => ({ default: m.AndroidControlView })));
 const SystemControlView = React.lazy(() => import('./components/views/SystemControlView').then(m => ({ default: m.SystemControlView })));
 const ApplicationsView = React.lazy(() => import('./components/views/ApplicationsView').then(m => ({ default: m.ApplicationsView })));
 const FilesView = React.lazy(() => import('./components/views/FilesView').then(m => ({ default: m.FilesView })));
@@ -17,6 +21,7 @@ const AutomationsView = React.lazy(() => import('./components/views/AutomationsV
 const ActivityView = React.lazy(() => import('./components/views/ActivityView').then(m => ({ default: m.ActivityView })));
 import { SettingsView } from './components/views/SettingsView';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AppLockGate } from './components/security/AppLockGate';
 const LoginPage = React.lazy(() => import('./components/auth/LoginPage').then(m => ({ default: m.LoginPage })));
 const ProfileSetupPage = React.lazy(() => import('./components/auth/ProfileSetupPage').then(m => ({ default: m.ProfileSetupPage })));
 import { api } from './services/api';
@@ -33,7 +38,6 @@ const MainContent: React.FC = () => {
     addActivity,
     activeConversationId,
     setActiveConversationId,
-    refreshConversations,
     isHeroLogoOpen,
     isHeroLogoClosing,
     heroLogoTrigger,
@@ -124,7 +128,7 @@ const MainContent: React.FC = () => {
             const assistantMsg: MessageItem = {
               role: 'assistant',
               content: streamedContent,
-              model_used: 'gemini-2.5-flash',
+              model_used: 'gemini-3.1-flash-lite',
               timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
             };
             setMessages((prev) => [...prev, assistantMsg]);
@@ -145,7 +149,6 @@ const MainContent: React.FC = () => {
           if (startedConvId) {
             setActiveConversationId(startedConvId);
             activeConversationIdRef.current = startedConvId;
-            refreshConversations();
           }
         },
         (completedConvId) => {
@@ -153,7 +156,6 @@ const MainContent: React.FC = () => {
           if (completedConvId) {
             setActiveConversationId(completedConvId);
             activeConversationIdRef.current = completedConvId;
-            refreshConversations();
           }
         },
         currentAbortController.signal
@@ -173,8 +175,11 @@ const MainContent: React.FC = () => {
       }
 
       console.error('[AI] Request failed:', err);
-      const rawDetail = String(err?.response?.data?.detail || err?.message || '');
-      const finalErrorText = 'Please check your internet connection.';
+      const rawDetail = String(err?.response?.data?.detail || err?.message || '').trim();
+      const isNetworkFailure = !rawDetail || /failed to fetch|network error|load failed|timeout/i.test(rawDetail);
+      const finalErrorText = isNetworkFailure
+        ? 'Could not reach the Seyal AI backend. Please verify the server is running or check your network.'
+        : `Request failed: ${rawDetail}`;
 
       const errorMsg: MessageItem = {
         role: 'assistant',
@@ -214,6 +219,16 @@ const MainContent: React.FC = () => {
 
   const renderSecondaryView = () => {
     switch (activeView) {
+      case 'camera':
+        return <CameraVisionView />;
+      case 'documents':
+        return <DocumentStudioView />;
+      case 'browser':
+        return <BrowserResearchView />;
+      case 'creative':
+        return <CreativeStudioView />;
+      case 'android':
+        return <AndroidControlView />;
       case 'system':
         return <SystemControlView />;
       case 'applications':
@@ -249,9 +264,8 @@ const MainContent: React.FC = () => {
         </div>
       )}
 
-      {/* Main OS Body: Sidebar + Active View Workspace */}
+      {/* Main OS Body: Full-Width Workspace (Conversations kept strictly in RAM) */}
       <div className="flex flex-1 min-h-0 overflow-hidden">
-        <Sidebar onSelectPrompt={(prompt) => sendUserMessage(prompt, 'chat')} />
         <main className="flex-1 min-h-0 overflow-hidden relative flex flex-col">
           {/* Main Agent Workspace: Always kept alive in background to preserve continuous voice, speaking & desktop agent tasks */}
           <div className={`h-full w-full flex-col min-h-0 ${isMainWorkspace ? 'flex' : 'hidden'}`}>
@@ -398,6 +412,7 @@ const AuthenticatedApp: React.FC = () => {
   return (
     <SeyalAiProvider>
       <VoiceProvider>
+        <AppLockGate />
         <MainContent />
       </VoiceProvider>
     </SeyalAiProvider>

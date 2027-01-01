@@ -4,6 +4,7 @@ export interface ComputerControlConfig {
   autoPauseOnUserMouseMove: boolean;
   maskSensitiveInputFields: boolean;
   somGroundingTags: boolean;
+  autoUpdateAwareness: boolean;
   blacklistedApps: string[];
 }
 
@@ -13,6 +14,7 @@ export const defaultControlConfig: ComputerControlConfig = {
   autoPauseOnUserMouseMove: true,
   maskSensitiveInputFields: true,
   somGroundingTags: true,
+  autoUpdateAwareness: true,
   blacklistedApps: ['Bitwarden', '1Password', 'KeePass', 'Banking'],
 };
 

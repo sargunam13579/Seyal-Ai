@@ -15,9 +15,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('trigger-voice-listen', handler);
   },
   setAlwaysOnTop: (flag) => ipcRenderer.invoke('set-always-on-top', flag),
+  setMinimizeToTray: (flag) => ipcRenderer.invoke('set-minimize-to-tray', flag),
   openLogsFolder: () => ipcRenderer.invoke('open-logs-folder'),
   setAutoLaunch: (flag) => ipcRenderer.invoke('set-auto-launch', flag),
   getAutoLaunch: () => ipcRenderer.invoke('get-auto-launch'),
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url)
 });

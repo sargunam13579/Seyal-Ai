@@ -22,6 +22,9 @@ from seyal_ai.utils.logging import get_logger
 
 log = get_logger("voice.vad")
 
+_SILERO_CHECKED: bool = False
+_SILERO_MODEL: Any = None
+
 
 class VADState(StrEnum):
     """Current state of the voice activity detector."""
@@ -78,20 +81,20 @@ class VoiceActivityDetector:
         self._silence_threshold_ms: float = float(silence_threshold_ms)  # User-provided floor threshold (ms)
         self._min_speech_ms = min_speech_ms
         self._energy_threshold = energy_threshold
-        # Hysteresis: once speech begins, keep speech active down to soft whisper/consonant levels (~40 RMS)
-        self._sustain_energy_threshold = max(35, int(energy_threshold * 0.45))
+        # Hysteresis: once speech begins, keep speech active down to soft trailing syllables
+        self._sustain_energy_threshold = max(35, int(energy_threshold * 0.35))
 
         # Poisson confidence interval modeling for dynamic speech-end threshold
         self._z_095: float = 1.645  # One-sided 95% confidence z-score
-        self._min_tau_ms: float = 450.0  # Minimum speech-end threshold (ms)
-        self._max_tau_ms: float = 750.0  # Maximum speech-end threshold (ms)
+        self._min_tau_ms: float = max(450.0, float(silence_threshold_ms) * 0.8)
+        self._max_tau_ms: float = max(750.0, float(silence_threshold_ms) * 1.25)
         self._pause_durations: deque[float] = deque(maxlen=50)  # Recent intra-utterance pause durations
         self._poisson_lambda: float = 0.4  # Mean pause rate (pauses per second)
         self._default_tau_ms: float = float(silence_threshold_ms)  # Fallback before calibration
 
         self._state = VADState.IDLE
         self._speech_chunks: list[np.ndarray] = []
-        self._preroll_chunks: deque[np.ndarray] = deque(maxlen=4)  # ~128ms pre-speech buffer
+        self._preroll_chunks: deque[np.ndarray] = deque(maxlen=6)  # ~500ms pre-speech buffer
         self._speech_start_time: float | None = None
         self._last_speech_time: float | None = None
         self._last_pause_start: float | None = None  # Track intra-utterance pause start
@@ -107,41 +110,57 @@ class VoiceActivityDetector:
         self._load_vad_model()
 
     def _load_vad_model(self) -> None:
-        """Attempt to load the Silero VAD model without blocking on internet or interactive prompts."""
+        """Attempt to load cached local Silero VAD without blocking on network or repeated failures."""
+        global _SILERO_CHECKED, _SILERO_MODEL
+
+        if _SILERO_CHECKED:
+            self._silero_model = _SILERO_MODEL
+            self._use_silero = _SILERO_MODEL is not None
+            return
+
+        _SILERO_CHECKED = True
         try:
             import importlib
+            import importlib.util
             import os
 
-            torch: Any = importlib.import_module("torch")
-            hub_load_fn: Any = torch.hub.load
+            if importlib.util.find_spec("torch") is None:
+                self._use_silero = False
+                return
 
-            # 1. Fast offline local cache check: eliminate internet roundtrips and timeouts
+            torch: Any = importlib.import_module("torch")
+
+            # Avoid torch.hub.load failures on PyTorch builds lacking torch.jit.load (e.g. 2.16+)
+            if not hasattr(getattr(torch, "jit", None), "load"):
+                log.debug("torch.jit.load unavailable; using calibrated acoustic spectral hysteresis VAD")
+                self._use_silero = False
+                return
+
+            # Fast offline local cache check ONLY — never hit network inside WebSocket handshake
             hub_dir = torch.hub.get_dir()
             local_master = os.path.join(hub_dir, "snakers4_silero-vad_master")
-            if os.path.isdir(local_master) and os.path.exists(os.path.join(local_master, "hubconf.py")):
-                hub_result: Any = hub_load_fn(
-                    repo_or_dir=local_master,
-                    model="silero_vad",
-                    trust_repo=True,
-                    source="local",
-                    verbose=False,
-                )
-            else:
-                hub_result = hub_load_fn(
-                    repo_or_dir="snakers4/silero-vad",
-                    model="silero_vad",
-                    trust_repo=True,
-                    verbose=False,
-                )
+            if not (os.path.isdir(local_master) and os.path.exists(os.path.join(local_master, "hubconf.py"))):
+                log.debug("Local Silero VAD cache not found; using calibrated acoustic spectral hysteresis VAD")
+                self._use_silero = False
+                return
 
-            if isinstance(hub_result, (tuple, list)):
-                self._silero_model = hub_result[0]
-            else:
-                self._silero_model = hub_result
-            self._use_silero = True
-            log.info("Silero Neural VAD model loaded successfully (source: %s)", "local_cache" if os.path.isdir(local_master) else "hub")
+            hub_load_fn: Any = torch.hub.load
+            hub_result: Any = hub_load_fn(
+                repo_or_dir=local_master,
+                model="silero_vad",
+                trust_repo=True,
+                source="local",
+                verbose=False,
+            )
+
+            _SILERO_MODEL = hub_result[0] if isinstance(hub_result, (tuple, list)) else hub_result
+            self._silero_model = _SILERO_MODEL
+            self._use_silero = _SILERO_MODEL is not None
+            if self._use_silero:
+                log.info("Silero Neural VAD model loaded successfully (source: local_cache)")
         except Exception as e:
             log.debug("Silero VAD not loaded (%s), using calibrated acoustic spectral hysteresis", e)
+            _SILERO_MODEL = None
             self._use_silero = False
 
     def _compute_energy(self, chunk: np.ndarray) -> float:

@@ -1,144 +1,123 @@
 """
 Seyal AI Regression Testing Suite.
 
-Guarantees that previously identified bugs, edge cases, and regressions
-do NOT reoccur across software updates and refactorings:
-1. REGRESSION-01: Voice Listening Callback Loss & Race Conditions (Push #24 Bug).
-2. REGRESSION-02: Acoustic Speaker Echo & Duplicate Transcript Suppression.
-3. REGRESSION-03: STT Silence Artifacts, Pseudo-JSON & Timestamp Cleaning.
-4. REGRESSION-04: Out-of-Order Stale Turn Overwrite Protection.
-5. REGRESSION-05: Context Window Memory Overflow & System Prompt Preservation.
-6. REGRESSION-06: Emergency Stop Idempotence & Safe Double-Cancellation.
+Verifies real production implementations against previously identified regressions:
+1. REGRESSION-01: EventBus Multi-Subscriber Dispatch, Detachment & Fault Isolation.
+2. REGRESSION-02: VAD Acoustic Echo Suppression While Assistant Is Speaking.
+3. REGRESSION-03: STT Whisper Hallucination Filtering & Pseudo-JSON Cleaning (`sanitize_transcribed_text`).
+4. REGRESSION-04: Conversation Lock Isolation & Context Poisoning Rollback on Failed LLM Turns.
+5. REGRESSION-05: Emergency Stop Idempotence & Safe Double-Cancellation.
 """
 
 from __future__ import annotations
 
-import re
+import asyncio
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
 
+import numpy as np
+import pytest
+
+from seyal_ai.core.brain import SeyalAiBrain
+from seyal_ai.core.config import APISettings, LLMOllamaSettings, LLMSettings, SeyalAiSettings
+from seyal_ai.core.context import ContextManager
+from seyal_ai.core.orchestrator import Orchestrator
 from seyal_ai.planning.cancellation import CancellationManager
+from seyal_ai.tools.executor import ToolExecutor
+from seyal_ai.tools.registry import ToolRegistry
+from seyal_ai.utils.events import Event, EventBus
+from seyal_ai.voice.stt.sanitizer import sanitize_transcribed_text
+from seyal_ai.voice.vad import VADState, VoiceActivityDetector
 
 # ===========================================================================
-# 1. REGRESSION-01: VOICE LISTENING CALLBACK & REGISTRATION INTEGRITY
-# ===========================================================================
-
-
-class TestVoiceListeningRegistrationRegression:
-    """Verifies that speech callbacks are never lost due to transient listening states."""
-
-    def test_regression_transcript_listeners_receive_dispatched_speech(self):
-        """
-        Regression: In Push #24, a race condition caused transcript callbacks to be dropped
-        if isListening was already True. Verify that multiple registered transcript listeners
-        reliably receive speech transcripts unconditionally.
-        """
-        dispatched_messages: list[str] = []
-
-        # Simulate VoiceContext transcript listener registry
-        listeners: set = set()
-
-        def register_listener(handler):
-            listeners.add(handler)
-            return lambda: listeners.discard(handler)
-
-        def dispatch_final_transcript(text: str):
-            clean_text = text.strip()
-            if not clean_text:
-                return
-            for listener in list(listeners):
-                listener(clean_text)
-
-        # Register two independent subscribers (e.g. Chat View and Activity Logger)
-        unsub1 = register_listener(lambda t: dispatched_messages.append(f"View: {t}"))
-        register_listener(lambda t: dispatched_messages.append(f"Logger: {t}"))
-
-        # Dispatch speech
-        dispatch_final_transcript("Open visual studio code now")
-
-        assert len(dispatched_messages) == 2
-        assert "View: Open visual studio code now" in dispatched_messages
-        assert "Logger: Open visual studio code now" in dispatched_messages
-
-        # Unregister one subscriber and verify clean detachment without memory leaks
-        unsub1()
-        dispatch_final_transcript("Second instruction")
-        assert len(dispatched_messages) == 3
-        assert "Logger: Second instruction" in dispatched_messages
-
-
-# ===========================================================================
-# 2. REGRESSION-02: ACOUSTIC ECHO & DEDUPLICATION REGRESSION
+# 1. REGRESSION-01: EVENT BUS SUBSCRIBER DISPATCH & DETACHMENT INTEGRITY
 # ===========================================================================
 
 
-class TestAcousticEchoAndDeduplicationRegression:
-    """Verifies that speaker self-hearing acoustic echo and rapid duplicate transcripts are rejected."""
+class TestEventBusListenerRegression:
+    """Verifies real EventBus notifies multiple subscribers and isolates handler faults."""
 
-    def test_regression_speaker_echo_rejection(self):
-        """
-        Regression: Assistant voice output played through laptop speakers was picked up
-        by the microphone and dispatched as user input. Verify echo rejection logic.
-        """
-        last_assistant_speech = "Good morning Friend, I am ready. What task would you like to run today?"
+    @pytest.mark.asyncio
+    async def test_regression_event_bus_multiple_subscribers_and_detach(self) -> None:
+        bus = EventBus()
+        view_events: list[str] = []
+        logger_events: list[str] = []
 
-        def normalize(t: str) -> str:
-            return re.sub(r"[.,/#!$%^&*;:{}=\-_`~()?'\"]", "", t).lower().strip()
+        async def view_handler(evt: Event) -> None:
+            view_events.append(str(evt.data.get("text", "")))
 
-        norm_assistant = normalize(last_assistant_speech)
+        async def logger_handler(evt: Event) -> None:
+            logger_events.append(str(evt.data.get("text", "")))
 
-        def is_echo(user_transcript: str) -> bool:
-            norm_user = normalize(user_transcript)
-            # 1. Exact or substring echo of assistant output
-            return norm_user in norm_assistant or norm_assistant in norm_user
+        async def failing_handler(evt: Event) -> None:
+            raise RuntimeError("Transient UI listener error")
 
-        # Exact echo from microphone
-        assert is_echo("Good morning Friend, I am ready") is True
-        assert is_echo("What task would you like to run today?") is True
+        bus.on("voice.transcript", view_handler)
+        bus.on("voice.transcript", failing_handler)
+        bus.on("voice.transcript", logger_handler)
 
-        # Genuine user input must NOT be flagged as echo
-        assert is_echo("Please open my downloads folder") is False
-        assert is_echo("What is the current CPU temperature?") is False
+        await bus.emit("voice.transcript", {"text": "Open visual studio code now"})
+        assert view_events == ["Open visual studio code now"]
+        assert logger_events == ["Open visual studio code now"]
 
-    def test_regression_rapid_duplicate_transcript_suppression(self):
-        """
-        Regression: Parallel STT recognizers dispatched duplicate transcripts within milliseconds.
-        Verify that deduplication filter suppresses duplicate normalized transcripts within threshold.
-        """
-        last_processed = {"text": "", "time": 0.0}
-        accepted_transcripts: list[str] = []
-
-        def process_transcript(text: str, current_time: float):
-            clean = text.strip().lower()
-            if clean == last_processed["text"] and (current_time - last_processed["time"] < 2.0):
-                # Duplicate within 2s suppression window -> reject
-                return False
-            last_processed["text"] = clean
-            last_processed["time"] = current_time
-            accepted_transcripts.append(text)
-            return True
-
-        # First dispatch at t=10.0s -> Accepted
-        assert process_transcript("Open browser", 10.0) is True
-        # Rapid duplicate at t=10.3s (300ms later) -> Suppressed
-        assert process_transcript("Open browser", 10.3) is False
-        # Legitimate repeated command after 2.5s (t=12.8s) -> Accepted
-        assert process_transcript("Open browser", 12.8) is True
-
-        assert len(accepted_transcripts) == 2
+        bus.off("voice.transcript", view_handler)
+        await bus.emit("voice.transcript", {"text": "Second instruction"})
+        assert view_events == ["Open visual studio code now"]
+        assert logger_events == ["Open visual studio code now", "Second instruction"]
 
 
 # ===========================================================================
-# 3. REGRESSION-03: STT HALLUCINATION & SANITIZATION REGRESSION
+# 2. REGRESSION-02: VAD ACOUSTIC ECHO SUPPRESSION WHILE SPEAKING
+# ===========================================================================
+
+
+class TestAcousticEchoSuppressionRegression:
+    """Verifies real VoiceActivityDetector defers speech-start callbacks during assistant speech."""
+
+    def test_regression_vad_defers_callback_while_assistant_speaking(self) -> None:
+        speech_starts: list[bool] = []
+        vad = VoiceActivityDetector(
+            sample_rate=16000,
+            energy_threshold=300,
+            silence_threshold_ms=200,
+            min_speech_ms=60,
+            on_speech_start=lambda: speech_starts.append(True),
+        )
+        vad._use_silero = False
+
+        # Audio heard while assistant is speaking defers on_speech_start instead of firing mid-speech
+        t = np.linspace(0, 0.032, 512, endpoint=False)
+        echo_chunk = (2200 * np.sin(2 * np.pi * 440 * t)).astype(np.int16)
+
+        state = vad.process_chunk(echo_chunk, is_assistant_speaking=True)
+        assert state == VADState.SPEECH
+        assert vad._pending_callback is True
+        assert speech_starts == []
+
+        # Once assistant finishes speaking, the deferred callback fires immediately on next chunk
+        silence_chunk = np.zeros(512, dtype=np.int16)
+        vad.process_chunk(silence_chunk, is_assistant_speaking=False)
+        assert vad._pending_callback is False
+        assert len(speech_starts) == 1
+
+        # Reset and verify normal IDLE -> SPEECH triggers callback immediately when not speaking
+        vad.reset()
+        barge_in_chunk = (9000 * np.sin(2 * np.pi * 440 * t)).astype(np.int16)
+        state_direct = vad.process_chunk(barge_in_chunk, is_assistant_speaking=False)
+        assert state_direct == VADState.SPEECH
+        assert vad._pending_callback is False
+        assert len(speech_starts) == 2
+
+
+# ===========================================================================
+# 3. REGRESSION-03: REAL STT HALLUCINATION & SANITIZATION REGRESSION
 # ===========================================================================
 
 
 class TestSTTHallucinationSanitizationRegression:
-    """Verifies that Whisper acoustic noise artifacts and pseudo-JSON formatting are sanitized."""
+    """Verifies real `sanitize_transcribed_text` strips Whisper artifacts and pseudo-JSON."""
 
-    def test_regression_whisper_hallucination_and_timestamp_filtering(self):
-        """
-        Regression: Acoustic noise caused Whisper to hallucinate timestamps like '[00:00.000]'
-        or subtitle credits. Verify filtering rejects these artifacts cleanly.
-        """
+    def test_regression_whisper_hallucination_and_timestamp_filtering(self) -> None:
         hallucination_samples = [
             "[00:00.000]",
             "00:00",
@@ -146,89 +125,80 @@ class TestSTTHallucinationSanitizationRegression:
             "Subtitles by Amara.org",
             "Thank you for watching!",
             "Closed captions by Google",
+            "can you call",
+            "tamil news",
+            "இனி தான்",
         ]
-
-        def is_hallucination(text: str) -> bool:
-            clean = text.strip()
-            # Timestamp regex
-            if re.match(r"^\[?\s*\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?\s*\]?$", clean, re.I):
-                return True
-            # Subtitle artifact regex
-            return bool(re.search(r"\b(subtitles? by|closed captions?|thank you for watching|amara\.org)\b", clean, re.I))
-
         for artifact in hallucination_samples:
-            assert is_hallucination(artifact) is True, f"Failed to filter hallucination artifact: '{artifact}'"
+            assert sanitize_transcribed_text(artifact) == "", f"Failed to filter '{artifact}'"
 
-        # Legitimate user speech must NOT be filtered
         valid_inputs = [
             "What time is it?",
             "Set a timer for 10 minutes",
             "Open my project folder",
         ]
         for speech in valid_inputs:
-            assert is_hallucination(speech) is False
+            assert sanitize_transcribed_text(speech) == speech
 
-    def test_regression_pseudo_json_transcript_cleaning(self):
-        """
-        Regression: Streaming STT models sometimes wrapped user speech in pseudo-JSON
-        like '{"text": "open edge"}'. Verify unwrapping extracts the pure spoken text.
-        """
+    def test_regression_pseudo_json_transcript_cleaning(self) -> None:
         raw_pseudo_json = '{"text": "open chrome browser", "language": "en"}'
+        assert sanitize_transcribed_text(raw_pseudo_json) == "open chrome browser"
 
-        def clean_transcript(raw: str) -> str:
-            clean = raw.strip()
-            match = re.search(r'["\']?text["\']?\s*:\s*["\']?(.*?)(?:["\']?\s*,\s*["\']?language|["\']?\s*\}|$)', clean, re.I | re.S)
-            if match and match.group(1):
-                clean = match.group(1).strip()
-            return clean.strip("{\"'}")
-
-        assert clean_transcript(raw_pseudo_json) == "open chrome browser"
+        fenced_json = '```json\n{"text": "check battery status", "language": "en"}\n```'
+        assert sanitize_transcribed_text(fenced_json) == "check battery status"
 
 
 # ===========================================================================
-# 4. REGRESSION-04: OUT-OF-ORDER STALE TURN OVERWRITE PROTECTION
+# 4. REGRESSION-04: CONVERSATION ISOLATION & FAILED-TURN ROLLBACK
 # ===========================================================================
 
 
-class TestTurnRaceConditionRegression:
-    """Verifies that stale turn responses never overwrite newer user turns."""
+class TestContextIsolationAndRollbackRegression:
+    """Verifies per-conversation isolation and Orchestrator context rollback on LLM errors."""
 
-    def test_regression_stale_turn_invalidation(self):
-        """
-        Regression: If turn 1 takes 3 seconds and turn 2 is issued at 1 second,
-        turn 1's late response must NOT overwrite turn 2.
-        """
-        active_turn_id = 0
-        current_bubble_content = ""
+    @pytest.mark.asyncio
+    async def test_regression_conversation_contexts_isolated_and_rollback_on_error(
+        self, tmp_path: Path
+    ) -> None:
+        settings = SeyalAiSettings(
+            data_dir=str(tmp_path / "reg-conv-data"),
+            environment="test",
+            log_level="ERROR",
+            database_url="",
+            api=APISettings(host="127.0.0.1"),
+            llm=LLMSettings(ollama=LLMOllamaSettings(base_url="http://127.0.0.1:1")),
+        )
+        brain = SeyalAiBrain(settings)
 
-        def start_new_turn() -> int:
-            nonlocal active_turn_id
-            active_turn_id += 1
-            return active_turn_id
+        ctx_a = await brain.get_or_hydrate_context("conv-alpha")
+        ctx_b = await brain.get_or_hydrate_context("conv-beta")
+        assert ctx_a is not ctx_b
 
-        def commit_assistant_reply(turn_id: int, text: str):
-            nonlocal current_bubble_content
-            # Guard: Stale response check
-            if turn_id != active_turn_id:
-                return False  # Stale response discarded
-            current_bubble_content = text
-            return True
+        ctx_a.add_user_message("Hello Alpha")
+        assert ctx_a.message_count == 1
+        assert ctx_b.message_count == 0
 
-        # Turn 1 starts
-        turn_1 = start_new_turn()
-        assert turn_1 == 1
+        # Ensure failing orchestrator call rolls back the dangling user turn
+        registry = ToolRegistry()
+        executor = ToolExecutor(registry=registry, max_retries=0)
+        failing_router = MagicMock()
+        failing_router.generate = AsyncMock(side_effect=RuntimeError("Upstream LLM timeout"))
+        orch = Orchestrator(
+            router=failing_router,
+            registry=registry,
+            executor=executor,
+            context=ContextManager(),
+        )
 
-        # Turn 2 starts before turn 1 finishes (User interrupted or asked follow-up)
-        turn_2 = start_new_turn()
-        assert turn_2 == 2
+        with pytest.raises(RuntimeError, match="Upstream LLM timeout"):
+            await orch.process("Trigger failure", allow_tools=False, context=ctx_b)
 
-        # Turn 2 completes first
-        assert commit_assistant_reply(turn_2, "Fast response for Turn 2") is True
-        assert current_bubble_content == "Fast response for Turn 2"
+        assert ctx_b.message_count == 0
+        assert isinstance(brain.get_conversation_lock("conv-alpha"), asyncio.Lock)
 
-        # Turn 1 arrives late -> MUST BE DISCARDED
-        assert commit_assistant_reply(turn_1, "Old stale response for Turn 1") is False
-        assert current_bubble_content == "Fast response for Turn 2"
+        # Temporary In-RAM session resets cleanly without DB dependencies
+        brain.reset_conversation("conv-alpha")
+        assert "conv-alpha" not in brain._contexts
 
 
 # ===========================================================================
@@ -239,16 +209,11 @@ class TestTurnRaceConditionRegression:
 class TestEmergencyStopRegression:
     """Verifies that emergency stop is safe to invoke repeatedly without unhandled exceptions."""
 
-    def test_regression_emergency_stop_multiple_invocations(self):
-        """
-        Regression: Calling emergency_stop multiple times rapidly in succession
-        must not throw uncaught exceptions or raise unhandled KeyError/IndexError.
-        """
+    def test_regression_emergency_stop_multiple_invocations(self) -> None:
         cancel_mgr = CancellationManager()
         token1 = cancel_mgr.create_token(plan_id="plan_alpha")
         token2 = cancel_mgr.create_token(plan_id="plan_beta")
 
-        # Invoke emergency stop 3 times in a row
         cancel_mgr.emergency_stop(reason="First kill trigger")
         cancel_mgr.emergency_stop(reason="Second kill trigger")
         cancel_mgr.emergency_stop(reason="Third kill trigger")

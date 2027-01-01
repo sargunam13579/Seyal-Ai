@@ -22,6 +22,8 @@ export interface VoiceContextType {
   autoListen: boolean;
   setAutoListen: (auto: boolean) => void;
   autoVoiceResponse: boolean;
+  bargeInEnabled: boolean;
+  setBargeInEnabled: (enabled: boolean) => void;
   recognitionLang: string;
   setRecognitionLang: (lang: string) => void;
   voiceStyle: VoiceStyleType;
@@ -45,7 +47,8 @@ export interface VoiceContextType {
   speakInstant: (
     text: string,
     onEnd?: () => void,
-    onProgress?: (revealedText: string) => void
+    onProgress?: (revealedText: string) => void,
+    overrideVoiceId?: string
   ) => void;
   speakAssistantResponse: (
     text: string,

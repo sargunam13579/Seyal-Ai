@@ -1,7 +1,9 @@
-import { useRef, useCallback, useEffect } from 'react';
+import { useRef, useCallback, useEffect, useMemo } from 'react';
+import { getAccessTokenSafe } from '../../services/supabase';
 
 export interface UseVoiceWebSocketOptions {
   recognitionLangRef: React.MutableRefObject<string>;
+  bargeInEnabledRef: React.MutableRefObject<boolean>;
   voiceModeEnabledRef: React.MutableRefObject<boolean>;
   isRecognitionActiveRef: React.MutableRefObject<boolean>;
   onBargeIn: () => void;
@@ -15,8 +17,8 @@ export interface UseVoiceWebSocketOptions {
 export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
   const {
     recognitionLangRef,
+    bargeInEnabledRef,
     voiceModeEnabledRef,
-    isRecognitionActiveRef,
     onBargeIn,
     onSpeechStarted,
     onInterimTranscript,
@@ -24,6 +26,25 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
     onSttEmpty,
     onSttError,
   } = options;
+
+  const callbacksRef = useRef({
+    onBargeIn,
+    onSpeechStarted,
+    onInterimTranscript,
+    onTranscript,
+    onSttEmpty,
+    onSttError,
+  });
+  useEffect(() => {
+    callbacksRef.current = {
+      onBargeIn,
+      onSpeechStarted,
+      onInterimTranscript,
+      onTranscript,
+      onSttEmpty,
+      onSttError,
+    };
+  });
 
   const voiceWsRef = useRef<WebSocket | null>(null);
   const pingIntervalRef = useRef<any>(null);
@@ -38,10 +59,14 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
     }
   }, []);
 
-  const sendConfig = useCallback((language: string) => {
+  const sendConfig = useCallback((language: string, interruptEnabled?: boolean) => {
     if (voiceWsRef.current && voiceWsRef.current.readyState === WebSocket.OPEN) {
       try {
-        voiceWsRef.current.send(JSON.stringify({ type: 'config', language }));
+        const payload: Record<string, unknown> = { type: 'config', language };
+        if (typeof interruptEnabled === 'boolean') {
+          payload.interrupt_enabled = interruptEnabled;
+        }
+        voiceWsRef.current.send(JSON.stringify(payload));
       } catch {
         // ignore
       }
@@ -58,7 +83,7 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
     }
   }, []);
 
-  const connectWebSocket = useCallback(() => {
+  const connectWebSocket = useCallback(async () => {
     try {
       if (
         voiceWsRef.current &&
@@ -84,6 +109,11 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
       } else {
         wsUrl = 'ws://127.0.0.1:8000/api/voice/ws';
       }
+      const accessToken = await getAccessTokenSafe().catch(() => null);
+      if (accessToken) {
+        const sep = wsUrl.includes('?') ? '&' : '?';
+        wsUrl = `${wsUrl}${sep}token=${encodeURIComponent(accessToken)}`;
+      }
       const ws = new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
 
@@ -93,6 +123,7 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
           JSON.stringify({
             type: 'config',
             language: recognitionLangRef.current || 'auto',
+            interrupt_enabled: bargeInEnabledRef.current,
           })
         );
         if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
@@ -111,23 +142,24 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
         try {
           const data = JSON.parse(event.data);
           if (data.event === 'barge_in') {
+            if (!bargeInEnabledRef.current) return;
             console.log('[REALTIME BARGE-IN] Server barge-in detected! Stopping assistant speech immediately.');
-            onBargeIn();
+            callbacksRef.current.onBargeIn();
           } else if (data.event === 'speech_started') {
             console.log('[REALTIME VAD] Server speech_started received');
-            onSpeechStarted();
+            callbacksRef.current.onSpeechStarted();
           } else if (data.event === 'interim_transcript' && data.text) {
             console.log('[REALTIME STT] Server interim transcript received:', data.text);
-            onInterimTranscript(data.text);
+            callbacksRef.current.onInterimTranscript(data.text);
           } else if (data.event === 'transcript' && data.text) {
             console.log('[REALTIME STT] Server transcript received:', data.text);
-            onTranscript(data.text);
+            callbacksRef.current.onTranscript(data.text);
           } else if (data.event === 'stt_empty') {
             console.warn('[REALTIME STT] Server reported empty speech transcript.');
-            onSttEmpty();
+            callbacksRef.current.onSttEmpty();
           } else if (data.event === 'stt_error') {
             console.warn('[REALTIME STT] Server STT error:', data.error);
-            onSttError(data.error);
+            callbacksRef.current.onSttError(data.error);
           }
         } catch {
           // ignore non-json
@@ -139,7 +171,7 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
           clearInterval(pingIntervalRef.current);
           pingIntervalRef.current = null;
         }
-        if (voiceModeEnabledRef.current && isRecognitionActiveRef.current) {
+        if (voiceModeEnabledRef.current) {
           setTimeout(() => {
             if (voiceModeEnabledRef.current) connectWebSocket();
           }, 2500);
@@ -157,17 +189,7 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
     } catch (wsErr) {
       console.debug('[VOICE WS] Notice:', wsErr);
     }
-  }, [
-    recognitionLangRef,
-    voiceModeEnabledRef,
-    isRecognitionActiveRef,
-    onBargeIn,
-    onSpeechStarted,
-    onInterimTranscript,
-    onTranscript,
-    onSttEmpty,
-    onSttError,
-  ]);
+  }, [recognitionLangRef, bargeInEnabledRef, voiceModeEnabledRef]);
 
   const closeWebSocket = useCallback((graceful = true) => {
     if (pingIntervalRef.current) {
@@ -205,12 +227,15 @@ export function useVoiceWebSocket(options: UseVoiceWebSocketOptions) {
     };
   }, [closeWebSocket]);
 
-  return {
-    voiceWsRef,
-    connectWebSocket,
-    closeWebSocket,
-    sendPcmChunk,
-    sendConfig,
-    sendAssistantSpeaking,
-  };
+  return useMemo(
+    () => ({
+      voiceWsRef,
+      connectWebSocket,
+      closeWebSocket,
+      sendPcmChunk,
+      sendConfig,
+      sendAssistantSpeaking,
+    }),
+    [connectWebSocket, closeWebSocket, sendPcmChunk, sendConfig, sendAssistantSpeaking]
+  );
 }

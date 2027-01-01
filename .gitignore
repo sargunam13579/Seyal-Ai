@@ -39,7 +39,7 @@ logs/
 *.log
 
 # Voice models
-models/
+/models/
 *.onnx
 *.pt
 *.bin

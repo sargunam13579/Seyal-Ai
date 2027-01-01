@@ -66,6 +66,17 @@ class SensitiveUIMasker:
             return ""
         return REDACTED_SECRET_PLACEHOLDER
 
+    def sanitize_for_log(self, text: str | None) -> str:
+        """Mask API keys, credit cards, and passwords according to active SafetyGuardrails."""
+        if not text:
+            return ""
+        try:
+            from seyal_ai.platform.security.guardrails import get_safety_guardrails
+
+            return get_safety_guardrails().sanitize_text(text)
+        except Exception:
+            return text
+
     def should_mask(
         self,
         active_window_title: str | None = None,

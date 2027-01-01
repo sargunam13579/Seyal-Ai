@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from seyal_ai.features.life_os.calendar import LocalCalendar, detect_conflicts
 from seyal_ai.features.life_os.device_dispatcher import DeviceDispatcher
 from seyal_ai.features.life_os.manager import LifeOSManager
 from seyal_ai.features.life_os.models import VaultRecord
@@ -16,7 +19,32 @@ log = get_logger("life_os.api")
 router = APIRouter(prefix="/life_os", tags=["Life OS"])
 
 _proactive_scheduler = ProactiveScheduler()
-_vault_manager = LifeOSManager()
+_vault_manager: LifeOSManager | None = None
+_calendar: LocalCalendar | None = None
+
+
+def _get_calendar() -> LocalCalendar:
+    global _calendar
+    if _calendar is None:
+        _calendar = LocalCalendar.open_default()
+    return _calendar
+
+
+class CalendarEventCreateRequest(BaseModel):
+    title: str
+    start_time: datetime
+    end_time: datetime
+    description: str = ""
+    location: str = ""
+
+
+def _get_vault_manager() -> LifeOSManager:
+    global _vault_manager
+    if _vault_manager is None:
+        _vault_manager = LifeOSManager(
+            vault_storage_path=Path.home() / ".seyal_ai" / "life_os_vault.json"
+        )
+    return _vault_manager
 
 
 class MorningBriefingRequest(BaseModel):
@@ -55,11 +83,61 @@ class VaultUnlockRequest(BaseModel):
     pin: str
 
 
+@router.get("/calendar", response_model=dict[str, Any])
+async def list_calendar_events() -> dict[str, Any]:
+    """List persisted local calendar events and any scheduling conflicts."""
+    cal = _get_calendar()
+    events = cal.list_all_events()
+    serialized = [
+        {
+            k: (v.isoformat() if isinstance(v, datetime) else v)
+            for k, v in ev.items()
+        }
+        for ev in events
+    ]
+    return {
+        "count": len(serialized),
+        "events": serialized,
+        "conflicts": detect_conflicts(events),
+    }
+
+
+@router.post("/calendar", response_model=dict[str, Any])
+async def create_calendar_event(request: CalendarEventCreateRequest) -> dict[str, Any]:
+    """Create and persist a local calendar event."""
+    if request.end_time <= request.start_time:
+        raise HTTPException(status_code=400, detail="end_time must be after start_time")
+    cal = _get_calendar()
+    ev = cal.create_event(
+        title=request.title,
+        start=request.start_time,
+        end=request.end_time,
+        description=request.description,
+        location=request.location,
+    )
+    return ev.model_dump(mode="json")
+
+
+@router.delete("/calendar/{event_id}", response_model=dict[str, Any])
+async def delete_calendar_event(event_id: str) -> dict[str, Any]:
+    """Delete a persisted local calendar event by ID."""
+    cal = _get_calendar()
+    if cal.get_event(event_id) is None:
+        raise HTTPException(status_code=404, detail="Calendar event not found")
+    cal.delete_event(event_id)
+    return {"deleted": True, "event_id": event_id}
+
+
 @router.post("/morning-briefing", response_model=dict[str, Any])
 async def generate_morning_briefing(request: MorningBriefingRequest) -> dict[str, Any]:
-    """Generate the morning briefing from the provided calendar and email inputs."""
+    """Generate the morning briefing from provided or persisted calendar and email inputs."""
+    events = (
+        request.calendar_events
+        if request.calendar_events is not None
+        else _get_calendar().list_all_events()
+    )
     manager = LifeOSManager(
-        calendar_events=request.calendar_events or [],
+        calendar_events=events,
         email_items=request.email_items or [],
         location=request.location,
         weather_forecast=request.weather_forecast,
@@ -73,9 +151,14 @@ async def generate_morning_briefing(request: MorningBriefingRequest) -> dict[str
 
 @router.post("/evening-briefing", response_model=dict[str, Any])
 async def generate_evening_briefing(request: EveningBriefingRequest) -> dict[str, Any]:
-    """Generate the evening briefing from the provided calendar and email inputs."""
+    """Generate the evening briefing from provided or persisted calendar and email inputs."""
+    events = (
+        request.calendar_events
+        if request.calendar_events is not None
+        else _get_calendar().list_all_events()
+    )
     manager = LifeOSManager(
-        calendar_events=request.calendar_events or [],
+        calendar_events=events,
         email_items=request.email_items or [],
     )
     briefing = manager.generate_evening_briefing(
@@ -105,7 +188,8 @@ async def triage_emails(request: EmailTriageRequest | None = None) -> dict[str, 
 @router.post("/vault-store", response_model=dict[str, Any])
 async def vault_store(request: VaultStoreRequest) -> dict[str, Any]:
     """Encrypt and store a VaultRecord protected by the configured PIN."""
-    _vault_manager.vault_pin = request.pin
+    mgr = _get_vault_manager()
+    mgr.vault_pin = request.pin
     record = VaultRecord(
         record_id=request.record_id,
         encrypted_data="",
@@ -116,14 +200,15 @@ async def vault_store(request: VaultStoreRequest) -> dict[str, Any]:
         description="",
         requires_master_unlock=True,
     )
-    _vault_manager.store_vault_record(record)
+    mgr.store_vault_record(record)
     return {"success": True, "record_id": record.record_id}
 
 
 @router.post("/vault-unlock", response_model=dict[str, Any])
 async def vault_unlock(request: VaultUnlockRequest) -> dict[str, Any]:
     """Unlock and decrypt a stored vault record after verifying PIN."""
-    record = _vault_manager.check_vault_access(request.record_id, pin=request.pin)
+    mgr = _get_vault_manager()
+    record = mgr.check_vault_access(request.record_id, pin=request.pin)
     if record is None:
         raise HTTPException(status_code=403, detail="Vault access denied, record not found, or PIN invalid")
     return {

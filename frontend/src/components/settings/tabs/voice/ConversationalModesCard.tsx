@@ -11,7 +11,9 @@ interface ConversationalModesCardProps {
   autoVoiceResponse: boolean;
   setAutoVoiceResponse: (val: boolean) => void;
   onLanguageChange: (lang: string) => void;
+  onBargeInChange: (enabled: boolean) => void;
   onInteractionModeChange: (mode: 'hands_free' | 'push_to_talk') => void;
+  onAutoVoiceResponseChange: (enabled: boolean) => void;
 }
 
 export const ConversationalModesCard: React.FC<ConversationalModesCardProps> = ({
@@ -24,7 +26,9 @@ export const ConversationalModesCard: React.FC<ConversationalModesCardProps> = (
   autoVoiceResponse,
   setAutoVoiceResponse,
   onLanguageChange,
+  onBargeInChange,
   onInteractionModeChange,
+  onAutoVoiceResponseChange,
 }) => {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -65,7 +69,11 @@ export const ConversationalModesCard: React.FC<ConversationalModesCardProps> = (
           </div>
           <button
             type="button"
-            onClick={() => setBargeInEnabled(!bargeInEnabled)}
+            onClick={() => {
+              const next = !bargeInEnabled;
+              setBargeInEnabled(next);
+              onBargeInChange(next);
+            }}
             className={`w-9 h-5 flex items-center rounded-full p-0.5 transition-colors cursor-pointer ${
               bargeInEnabled ? 'bg-cyan-500 justify-end' : 'bg-slate-700 justify-start'
             }`}
@@ -124,7 +132,11 @@ export const ConversationalModesCard: React.FC<ConversationalModesCardProps> = (
           <span className="text-xs font-semibold text-slate-200">Auto Voice Response</span>
           <button
             type="button"
-            onClick={() => setAutoVoiceResponse(!autoVoiceResponse)}
+            onClick={() => {
+              const next = !autoVoiceResponse;
+              setAutoVoiceResponse(next);
+              onAutoVoiceResponseChange(next);
+            }}
             className={`w-9 h-5 flex items-center rounded-full p-0.5 transition-colors cursor-pointer ${
               autoVoiceResponse ? 'bg-cyan-500 justify-end' : 'bg-slate-700 justify-start'
             }`}

@@ -76,15 +76,29 @@ export const RestrictedZonesCard: React.FC<RestrictedZonesCardProps> = ({
               type="text"
               value={newBlacklistPath}
               onChange={(e) => setNewBlacklistPath(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const cleaned = newBlacklistPath.trim();
+                  if (
+                    cleaned &&
+                    !safetySettings.blacklistPaths.some((p) => p.toLowerCase() === cleaned.toLowerCase())
+                  ) {
+                    updateSafetySetting('blacklistPaths', [...safetySettings.blacklistPaths, cleaned]);
+                  }
+                  setNewBlacklistPath('');
+                }
+              }}
               placeholder="e.g. C:\Windows\System32"
               className="flex-1 bg-slate-950/80 border border-slate-700/80 focus:border-cyan-500/60 rounded-xl px-3.5 py-2 text-xs text-slate-100 font-mono placeholder-slate-500 focus:outline-none"
             />
             <button
               type="button"
               onClick={() => {
-                if (!newBlacklistPath.trim()) return;
-                if (!safetySettings.blacklistPaths.includes(newBlacklistPath.trim())) {
-                  updateSafetySetting('blacklistPaths', [...safetySettings.blacklistPaths, newBlacklistPath.trim()]);
+                const cleaned = newBlacklistPath.trim();
+                if (!cleaned) return;
+                if (!safetySettings.blacklistPaths.some((p) => p.toLowerCase() === cleaned.toLowerCase())) {
+                  updateSafetySetting('blacklistPaths', [...safetySettings.blacklistPaths, cleaned]);
                 }
                 setNewBlacklistPath('');
               }}
@@ -130,15 +144,29 @@ export const RestrictedZonesCard: React.FC<RestrictedZonesCardProps> = ({
               type="text"
               value={newSafeWorkspace}
               onChange={(e) => setNewSafeWorkspace(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const cleaned = newSafeWorkspace.trim();
+                  if (
+                    cleaned &&
+                    !safetySettings.safeWorkspaces.some((p) => p.toLowerCase() === cleaned.toLowerCase())
+                  ) {
+                    updateSafetySetting('safeWorkspaces', [...safetySettings.safeWorkspaces, cleaned]);
+                  }
+                  setNewSafeWorkspace('');
+                }
+              }}
               placeholder="e.g. D:\projects or C:\Users\YourName\Workspace"
               className="flex-1 bg-slate-950/80 border border-slate-700/80 focus:border-cyan-500/60 rounded-xl px-3.5 py-2 text-xs text-slate-100 font-mono placeholder-slate-500 focus:outline-none"
             />
             <button
               type="button"
               onClick={() => {
-                if (!newSafeWorkspace.trim()) return;
-                if (!safetySettings.safeWorkspaces.includes(newSafeWorkspace.trim())) {
-                  updateSafetySetting('safeWorkspaces', [...safetySettings.safeWorkspaces, newSafeWorkspace.trim()]);
+                const cleaned = newSafeWorkspace.trim();
+                if (!cleaned) return;
+                if (!safetySettings.safeWorkspaces.some((p) => p.toLowerCase() === cleaned.toLowerCase())) {
+                  updateSafetySetting('safeWorkspaces', [...safetySettings.safeWorkspaces, cleaned]);
                 }
                 setNewSafeWorkspace('');
               }}
@@ -215,15 +243,29 @@ export const RestrictedZonesCard: React.FC<RestrictedZonesCardProps> = ({
               type="text"
               value={newBlockedApp}
               onChange={(e) => setNewBlockedApp(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const cleaned = newBlockedApp.trim();
+                  if (
+                    cleaned &&
+                    !safetySettings.blockedApplications.some((a) => a.toLowerCase() === cleaned.toLowerCase())
+                  ) {
+                    updateSafetySetting('blockedApplications', [...safetySettings.blockedApplications, cleaned]);
+                  }
+                  setNewBlockedApp('');
+                }
+              }}
               placeholder="e.g. Bitwarden, Keepass, Chrome Banking"
               className="flex-1 bg-slate-950/80 border border-slate-700/80 focus:border-cyan-500/60 rounded-xl px-3.5 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none"
             />
             <button
               type="button"
               onClick={() => {
-                if (!newBlockedApp.trim()) return;
-                if (!safetySettings.blockedApplications.includes(newBlockedApp.trim())) {
-                  updateSafetySetting('blockedApplications', [...safetySettings.blockedApplications, newBlockedApp.trim()]);
+                const cleaned = newBlockedApp.trim();
+                if (!cleaned) return;
+                if (!safetySettings.blockedApplications.some((a) => a.toLowerCase() === cleaned.toLowerCase())) {
+                  updateSafetySetting('blockedApplications', [...safetySettings.blockedApplications, cleaned]);
                 }
                 setNewBlockedApp('');
               }}

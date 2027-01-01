@@ -24,10 +24,31 @@ except ImportError:
 HAS_PYWINAUTO = importlib.util.find_spec("pywinauto") is not None
 
 
+def _resolve_motion_kwargs(
+    cursor_glide_speed: str | None = None,
+    smooth_mouse: bool = False,
+) -> dict[str, Any]:
+    """Translate cursorGlideSpeed ('instant' | 'smooth' | 'natural') to pyautogui motion kwargs."""
+    speed = (cursor_glide_speed or ("smooth" if smooth_mouse else "instant")).lower().strip()
+    if speed == "instant":
+        return {"duration": 0.0}
+    if speed == "smooth":
+        kwargs: dict[str, Any] = {"duration": 0.2}
+        if HAS_PYAUTOGUI and hasattr(pyautogui, "linear"):
+            kwargs["tween"] = pyautogui.linear
+        return kwargs
+    # Default: "natural" curved ease-in-out motion
+    kwargs = {"duration": 0.35}
+    if HAS_PYAUTOGUI and hasattr(pyautogui, "easeInOutQuad"):
+        kwargs["tween"] = pyautogui.easeInOutQuad
+    return kwargs
+
+
 async def execute_click(
     action: ComputerAction,
     clamp_fn: Callable[[int | None, int | None], tuple[int, int]],
     smooth_mouse: bool = False,
+    cursor_glide_speed: str | None = None,
 ) -> dict[str, Any]:
     # Semantic UIA targeting (if element name is provided in action metadata or target_element_id)
     element_name = (action.metadata.get("element_name") if action.metadata else None) or action.target_element_id
@@ -45,8 +66,8 @@ async def execute_click(
     if action.x is not None and action.y is not None:
         cx, cy = clamp_fn(action.x, action.y)
         if HAS_PYAUTOGUI:
-            duration = 0.2 if smooth_mouse else 0.0
-            await asyncio.to_thread(pyautogui.click, x=cx, y=cy, clicks=action.clicks, duration=duration)
+            motion = _resolve_motion_kwargs(cursor_glide_speed, smooth_mouse)
+            await asyncio.to_thread(pyautogui.click, x=cx, y=cy, clicks=action.clicks, **motion)
         return {"action": "click", "x": cx, "y": cy, "clicks": action.clicks}
     else:
         if HAS_PYAUTOGUI:
@@ -57,11 +78,13 @@ async def execute_click(
 async def execute_double_click(
     action: ComputerAction,
     clamp_fn: Callable[[int | None, int | None], tuple[int, int]],
+    cursor_glide_speed: str | None = None,
 ) -> dict[str, Any]:
     if action.x is not None and action.y is not None:
         cx, cy = clamp_fn(action.x, action.y)
         if HAS_PYAUTOGUI:
-            await asyncio.to_thread(pyautogui.doubleClick, x=cx, y=cy)
+            motion = _resolve_motion_kwargs(cursor_glide_speed, False)
+            await asyncio.to_thread(pyautogui.doubleClick, x=cx, y=cy, **motion)
         return {"action": "double_click", "x": cx, "y": cy}
     else:
         if HAS_PYAUTOGUI:
@@ -72,11 +95,13 @@ async def execute_double_click(
 async def execute_right_click(
     action: ComputerAction,
     clamp_fn: Callable[[int | None, int | None], tuple[int, int]],
+    cursor_glide_speed: str | None = None,
 ) -> dict[str, Any]:
     if action.x is not None and action.y is not None:
         cx, cy = clamp_fn(action.x, action.y)
         if HAS_PYAUTOGUI:
-            await asyncio.to_thread(pyautogui.rightClick, x=cx, y=cy)
+            motion = _resolve_motion_kwargs(cursor_glide_speed, False)
+            await asyncio.to_thread(pyautogui.rightClick, x=cx, y=cy, **motion)
         return {"action": "right_click", "x": cx, "y": cy}
     else:
         if HAS_PYAUTOGUI:
@@ -87,11 +112,13 @@ async def execute_right_click(
 async def execute_middle_click(
     action: ComputerAction,
     clamp_fn: Callable[[int | None, int | None], tuple[int, int]],
+    cursor_glide_speed: str | None = None,
 ) -> dict[str, Any]:
     if action.x is not None and action.y is not None:
         cx, cy = clamp_fn(action.x, action.y)
         if HAS_PYAUTOGUI:
-            await asyncio.to_thread(pyautogui.middleClick, x=cx, y=cy)
+            motion = _resolve_motion_kwargs(cursor_glide_speed, False)
+            await asyncio.to_thread(pyautogui.middleClick, x=cx, y=cy, **motion)
         return {"action": "middle_click", "x": cx, "y": cy}
     else:
         if HAS_PYAUTOGUI:
@@ -103,23 +130,27 @@ async def execute_mouse_move(
     action: ComputerAction,
     clamp_fn: Callable[[int | None, int | None], tuple[int, int]],
     smooth_mouse: bool = False,
+    cursor_glide_speed: str | None = None,
 ) -> dict[str, Any]:
     cx, cy = clamp_fn(action.x, action.y)
     if HAS_PYAUTOGUI:
-        duration = 0.2 if smooth_mouse else 0.0
-        await asyncio.to_thread(pyautogui.moveTo, cx, cy, duration=duration)
+        motion = _resolve_motion_kwargs(cursor_glide_speed, smooth_mouse)
+        await asyncio.to_thread(pyautogui.moveTo, cx, cy, **motion)
     return {"action": "mouse_move", "x": cx, "y": cy}
 
 
 async def execute_mouse_drag(
     action: ComputerAction,
     clamp_fn: Callable[[int | None, int | None], tuple[int, int]],
+    cursor_glide_speed: str | None = None,
 ) -> dict[str, Any]:
     start_x, start_y = clamp_fn(action.x, action.y)
     end_x, end_y = clamp_fn(action.end_x, action.end_y)
     if HAS_PYAUTOGUI:
-        await asyncio.to_thread(pyautogui.moveTo, start_x, start_y)
-        await asyncio.to_thread(pyautogui.dragTo, end_x, end_y, duration=0.5, button="left")
+        motion = _resolve_motion_kwargs(cursor_glide_speed, False)
+        drag_duration = 0.15 if (cursor_glide_speed or "").lower() == "instant" else 0.5
+        await asyncio.to_thread(pyautogui.moveTo, start_x, start_y, **motion)
+        await asyncio.to_thread(pyautogui.dragTo, end_x, end_y, duration=drag_duration, button="left")
     return {
         "action": "mouse_drag",
         "from": (start_x, start_y),

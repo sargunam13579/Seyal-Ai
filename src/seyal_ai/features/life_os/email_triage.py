@@ -21,6 +21,11 @@ SPAM_KEYWORDS = (
     "spam",
     "buy now!",
     "claim your prize",
+    "winner selected",
+    "crypto giveaway",
+    "limited time offer",
+    "unsubscribe here",
+    "free gift card",
 )
 
 URGENT_KEYWORDS = (
@@ -33,6 +38,14 @@ URGENT_KEYWORDS = (
     "asap",
     "emergency",
     "security alert",
+    "suspicious login",
+    "password reset",
+    "unauthorized",
+    "server down",
+    "production down",
+    "avarasam",
+    "உடனடி",
+    "அவசரம்",
 )
 
 ACTION_KEYWORDS = (
@@ -48,6 +61,15 @@ ACTION_KEYWORDS = (
     "payment due",
     "rsvp",
     "follow up",
+    "interview",
+    "offer letter",
+    "meeting invite",
+    "otp",
+    "verification code",
+    "shortlisted",
+    "due date",
+    "reply",
+    "பதில்",
 )
 
 

@@ -188,7 +188,7 @@ class NarrationTelemetryMixin:
 
         factual_fallback = data_summary
 
-        if router:
+        if router and getattr(router, "has_providers", True) is not False:
             try:
                 from seyal_ai.llm.providers.base import LLMMessage, ModelTier
 
@@ -226,16 +226,20 @@ class NarrationTelemetryMixin:
         goal: str,
         router: Any,
         details: str = "",
+        fast_local: bool = True,
     ) -> str:
         """
-        Dynamically synthesize natural spoken confirmation for completed actions.
-        No hardcoded if-else scripted strings.
+        Return instant 0ms confirmation for fast-path OS actions when fast_local=True,
+        or LLM-synthesized natural speech when fast_local=False.
         """
         factual_fallback = details or f"{action_name.replace('_', ' ').title()} completed successfully."
         if "mute" in action_name.lower():
             factual_fallback = "Audio mute toggled."
 
-        if router:
+        if fast_local:
+            return factual_fallback
+
+        if router and getattr(router, "has_providers", True) is not False:
             try:
                 from seyal_ai.llm.providers.base import LLMMessage, ModelTier
 

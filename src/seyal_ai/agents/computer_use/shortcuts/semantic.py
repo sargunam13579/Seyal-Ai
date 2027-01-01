@@ -49,6 +49,29 @@ async def resolve_universal_shortcut(
     if any(cw in f" {temp_cleaned} " for cw in COMPOUND_DELIMITERS):
         return None
 
+    # 1.5. Tier 1.5 Local ONNX Shortcut Classifier (~0.8ms, 100% offline)
+    try:
+        from seyal_ai.models import get_task_splitter
+
+        local_engine = get_task_splitter()
+        if local_engine is not None:
+            pred = local_engine.classify_shortcut(goal)
+            if pred.get("mouse_override"):
+                log.info("Tier 1.5 ONNX detected explicit mouse override for: '%s'", goal)
+                return None
+            selected_key = str(pred.get("shortcut_key", "NONE")).lower().strip()
+            conf = float(pred.get("shortcut_confidence", 0.0))
+            if selected_key != "none" and selected_key in CANONICAL_SHORTCUTS and conf >= 0.80:
+                act_type, desc = CANONICAL_SHORTCUTS[selected_key]
+                log.info("Tier 1.5 Local ONNX matched '%s' (conf=%.2f) -> %s", selected_key, conf, desc)
+                return ComputerAction(
+                    action_type=act_type,
+                    key=selected_key,
+                    reasoning=f"Local ONNX Shortcut Acceleration: {desc}",
+                )
+    except Exception as local_err:
+        log.debug("Tier 1.5 local ONNX shortcut notice: %s", local_err)
+
     # 2. Tier 2 Universal Semantic Classifier
     try:
         if router is None:

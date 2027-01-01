@@ -41,6 +41,9 @@ export default defineConfig({
             if (id.includes('axios')) {
               return 'vendor-axios';
             }
+            if (id.includes('three')) {
+              return 'vendor-three';
+            }
             return 'vendor-libs';
           }
         },

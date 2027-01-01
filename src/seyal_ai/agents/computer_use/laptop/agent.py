@@ -25,6 +25,7 @@ from seyal_ai.agents.computer_use.laptop.protocol import (
 )
 from seyal_ai.core.config import SeyalAiSettings, get_settings
 from seyal_ai.core.confirmation import ConfirmationAction, ConfirmationManager
+from seyal_ai.platform.security.permissions import PermissionEngine
 from seyal_ai.tools.base import ToolResult
 from seyal_ai.tools.executor import ToolExecutor
 from seyal_ai.tools.registry import ToolRegistry
@@ -48,14 +49,17 @@ class LaptopAgent:
         settings: SeyalAiSettings | None = None,
         confirmation: ConfirmationManager | None = None,
         device_id: str | None = None,
+        permission_engine: PermissionEngine | None = None,
     ) -> None:
         self._settings = settings or get_settings()
         self._confirmation = confirmation or ConfirmationManager()
         self._registry = ToolRegistry()
+        self._permission_engine = permission_engine
         self._executor = ToolExecutor(
             registry=self._registry,
             max_retries=self._settings.llm.max_retries,
             confirm_callback=self._handle_confirmation_request,
+            permission_engine=self._permission_engine,
         )
         self._event_bus = get_event_bus()
         self._device_id = device_id or self._generate_device_id()
@@ -81,17 +85,27 @@ class LaptopAgent:
         parameters: dict[str, Any],
         risk_level: str,
     ) -> bool:
-        """Handle security confirmation request before executing high-risk tools."""
+        """Queue confirmation and deny immediate execution until explicitly approved."""
         log.info("LaptopAgent requesting confirmation for %s (risk=%s)", tool_name, risk_level)
         prompt = (
             f"Permission required to execute '{tool_name}' with parameters {parameters}. Proceed?"
         )
+
+        async def _execute_confirmed(payload: dict[str, Any]) -> str:
+            res = await self._executor.execute(
+                tool_name=payload["tool_name"],
+                parameters=payload["parameters"],
+                skip_confirmation=True,
+            )
+            return res.output if res.success else (res.error or f"Tool '{payload['tool_name']}' failed.")
+
         self._confirmation.create_confirmation(
             action=ConfirmationAction.EXECUTE_TOOL,
             prompt_message=prompt,
             payload={"tool_name": tool_name, "parameters": parameters, "risk_level": risk_level},
+            on_confirm=_execute_confirmed,
         )
-        return True
+        return False
 
     @property
     def device_id(self) -> str:

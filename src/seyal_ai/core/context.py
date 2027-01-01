@@ -8,6 +8,7 @@ history that gets sent to the LLM on each turn.
 from __future__ import annotations
 
 from collections import deque
+from pathlib import Path
 
 from seyal_ai.llm.providers.base import LLMMessage
 from seyal_ai.utils.logging import get_logger
@@ -25,14 +26,21 @@ class ContextManager:
     Messages are not automatically trimmed.
     """
 
-    def __init__(self, max_turns: int = 20, max_chars: int = 120_000) -> None:
+    def __init__(
+        self,
+        max_turns: int = 20,
+        max_chars: int = 120_000,
+        knowledge_hub_path: Path | None = None,
+    ) -> None:
         """
         Args:
             max_turns: Maximum number of user turns to keep in context.
             max_chars: Maximum character budget across history to prevent LLM context overflow.
+            knowledge_hub_path: Optional path to user_knowledge_hub.json (defaults to global data dir).
         """
         self._max_turns = max_turns
         self._max_chars = max_chars
+        self._knowledge_hub_path = knowledge_hub_path
         self._messages: deque[LLMMessage] = deque()
         self._system_prompt: str = ""
         self._running_summary: str = ""
@@ -179,11 +187,13 @@ class ContextManager:
         if self._system_prompt:
             content = self._system_prompt
             try:
-                from seyal_ai.services.user_knowledge_service import user_knowledge_service
-                uk = user_knowledge_service.get_user_knowledge()
-                if uk:
-                    facts_str = "\n".join(f"- {k}: {v}" for k, v in uk.items())
-                    content += f"\n\n[USER KNOWLEDGE VAULT & PROFILE (VERIFIED FACTS)]:\n{facts_str}"
+                from seyal_ai.services.user_knowledge_service import get_user_knowledge_service
+
+                hub_ctx = get_user_knowledge_service(
+                    storage_path=self._knowledge_hub_path
+                ).get_knowledge_context()
+                if hub_ctx:
+                    content += f"\n\n[USER KNOWLEDGE VAULT, STANDING RULES & REMINDERS (VERIFIED)]:\n{hub_ctx}"
             except Exception:
                 pass
 

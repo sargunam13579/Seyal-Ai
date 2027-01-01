@@ -13,6 +13,8 @@ interface VisionPerceptionCardProps {
   screenObservation: {
     active_window: string;
     detected_elements_count: number;
+    masked_regions_count?: number;
+    image_mime?: string;
     screen_width: number;
     screen_height: number;
     som_base64_image?: string;
@@ -101,24 +103,33 @@ export const VisionPerceptionCard: React.FC<VisionPerceptionCardProps> = ({
               <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-bold">
                 {screenObservation.detected_elements_count} Grounded Elements
               </span>
+              {(screenObservation.masked_regions_count ?? 0) > 0 && (
+                <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">
+                  {screenObservation.masked_regions_count} Masked
+                </span>
+              )}
             </div>
           </div>
 
           {/* Thumbnail Snapshot */}
-          {(screenObservation.som_base64_image || screenObservation.base64_image) && (
-            <div className="relative rounded-lg overflow-hidden border border-slate-800 max-h-72 flex justify-center bg-black/80">
-              <img
-                src={`data:image/png;base64,${
-                  screenObservation.som_base64_image || screenObservation.base64_image
-                }`}
-                alt="Grounding Snapshot"
-                className="max-h-72 w-auto object-contain rounded"
-              />
-              <span className="absolute bottom-2 right-2 text-[10px] bg-slate-950/80 text-cyan-300 px-2 py-1 rounded font-mono border border-cyan-500/30">
-                Visual Grounding Feed
-              </span>
-            </div>
-          )}
+          {(screenObservation.som_base64_image || screenObservation.base64_image) && (() => {
+            const rawB64 = screenObservation.som_base64_image || screenObservation.base64_image || '';
+            const mime =
+              screenObservation.image_mime ||
+              (rawB64.startsWith('/9j/') ? 'image/jpeg' : 'image/png');
+            return (
+              <div className="relative rounded-lg overflow-hidden border border-slate-800 max-h-72 flex justify-center bg-black/80">
+                <img
+                  src={`data:${mime};base64,${rawB64}`}
+                  alt="Grounding Snapshot"
+                  className="max-h-72 w-auto object-contain rounded"
+                />
+                <span className="absolute bottom-2 right-2 text-[10px] bg-slate-950/80 text-cyan-300 px-2 py-1 rounded font-mono border border-cyan-500/30">
+                  Visual Grounding Feed
+                </span>
+              </div>
+            );
+          })()}
         </div>
       )}
     </div>

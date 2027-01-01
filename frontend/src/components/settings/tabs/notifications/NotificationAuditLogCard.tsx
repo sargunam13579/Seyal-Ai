@@ -53,12 +53,24 @@ export const NotificationAuditLogCard: React.FC<NotificationAuditLogCardProps> =
                     item.status === 'success'
                       ? 'bg-emerald-400'
                       : item.status === 'error'
-                      ? 'bg-rose-400'
-                      : 'bg-cyan-400'
+                        ? 'bg-rose-400'
+                        : item.status === 'warning'
+                          ? 'bg-amber-400'
+                          : 'bg-cyan-400'
                   }`}
                 />
                 <div>
-                  <div className="font-semibold text-slate-200">{item.title}</div>
+                  <div className="font-semibold text-slate-200 flex items-center gap-2">
+                    <span>{item.title}</span>
+                    {item.suppressed && (
+                      <span
+                        className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700"
+                        title={item.suppressed_reason || 'Suppressed by focus shield'}
+                      >
+                        MUTED
+                      </span>
+                    )}
+                  </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">{item.detail}</div>
                 </div>
               </div>

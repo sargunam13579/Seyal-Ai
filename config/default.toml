@@ -4,7 +4,7 @@
 
 [general]
 app_name = "Seyal AI"
-version = "0.1.0"
+version = "0.1.7"
 data_dir = "~/.seyal_ai"
 log_level = "INFO"
 log_file = "seyal_ai.log"
@@ -12,9 +12,9 @@ log_file = "seyal_ai.log"
 [llm]
 # Default model tier for different task types
 default_provider = "gemini"       # gemini | openai | anthropic | ollama
-fast_model = "gemini-flash-lite-latest"
-smart_model = "gemini-flash-lite-latest"
-vision_model = "gemini-flash-lite-latest"
+fast_model = "gemini-3.1-flash-lite"
+smart_model = "gemini-3.1-flash-lite"
+vision_model = "gemini-3.1-flash-lite"
 local_model = "llama3"
 
 # Generation settings
@@ -53,13 +53,13 @@ fallback_voice = ""                # pyttsx3 voice ID (auto-detect if empty)
 [voice.vad]
 threshold = 0.5                    # Silero confidence (0.0–1.0)
 min_speech_ms = 250                # Minimum speech duration to trigger
-energy_threshold = 300             # Energy pre-filter threshold
+energy_threshold = 240             # Energy pre-filter threshold
 
 [memory]
 working_memory_max_turns = 20
 short_term_retention_hours = 168   # 7 days
 consolidation_interval_minutes = 60
-embedding_model = "all-MiniLM-L6-v2"
+embedding_model = "gemini_text_embedding_004"
 max_retrieval_results = 10
 
 [database]
@@ -67,8 +67,8 @@ url = "sqlite+aiosqlite:///~/.seyal_ai/seyal_ai.db"
 echo = false
 
 [vector_store]
-provider = "chromadb"
-persist_directory = "~/.seyal_ai/chromadb"
+provider = "local_semantic"
+persist_directory = "~/.seyal_ai"
 collection_name = "seyal_memory"
 
 [security]
@@ -76,7 +76,7 @@ require_auth = true               # Enable when auth is implemented
 session_timeout_minutes = 30
 max_high_risk_per_minute = 5
 audit_enabled = true
-encryption_enabled = false         # Enable when encryption is implemented
+encryption_enabled = true          # AES-256-GCM encryption at rest for local vault & memory
 
 [security.permissions]
 # Default permission levels: auto | confirm | deny
@@ -87,9 +87,9 @@ critical_risk = "confirm"
 
 [laptop_agent]
 enabled = true
-allowed_directories = ["~", "C:/Users"]
+allowed_directories = ["~"]
 browser = "chromium"               # chromium | firefox | webkit
-screenshot_format = "png"
+screenshot_format = "jpg"
 
 [android_agent]
 enabled = false                    # Enable in Phase 5
@@ -111,5 +111,5 @@ show_tool_calls = true             # Show tool execution details
 [api]
 host = "127.0.0.1"
 port = 8000
-cors_origins = ["*"]               # Restrict in production
+cors_origins = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:8000", "http://127.0.0.1:8000", "app://."]
 api_prefix = "/api"

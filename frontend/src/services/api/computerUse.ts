@@ -114,27 +114,36 @@ export const computerUseApi = {
       });
 
       if (!response.ok) {
-        console.warn(`[api] /computer-use/stream returned ${response.status}, attempting fallback to /computer-use/run`);
+        let errDetail = `Server returned HTTP ${response.status}`;
         try {
-          const fallbackResult = await computerUseApi.runComputerUseGoal(goal, maxSteps, autoConfirm, conversationId);
-          if (fallbackResult) {
-            const narr = fallbackResult.narration || 'Completed task.';
-            onChunk?.(narr);
-            onDone?.({
-              conversation_id: fallbackResult.conversation_id || conversationId || '',
-              narration: narr,
-              is_task: fallbackResult.is_task ?? false,
-              status: fallbackResult.status || 'completed',
-              history: fallbackResult.history || [],
-              steps_executed: fallbackResult.steps_executed ?? 0,
-            });
-            return;
-          }
-        } catch (fallbackErr) {
-          console.error('[api] Fallback to runComputerUseGoal also failed:', fallbackErr);
+          const errJson = await response.json();
+          errDetail = errJson?.detail || errJson?.message || errDetail;
+        } catch {
+          // ignore
         }
-        executeClientFallback(goal);
-        return;
+        // Only fall back to /computer-use/run when stream endpoint is unavailable (404/405/502/503)
+        if (response.status >= 500 || response.status === 404 || response.status === 405) {
+          console.warn(`[api] /computer-use/stream returned ${response.status}, attempting fallback to /computer-use/run`);
+          try {
+            const fallbackResult = await computerUseApi.runComputerUseGoal(goal, maxSteps, autoConfirm, conversationId);
+            if (fallbackResult) {
+              const narr = fallbackResult.narration || 'Completed task.';
+              onChunk?.(narr);
+              onDone?.({
+                conversation_id: fallbackResult.conversation_id || conversationId || '',
+                narration: narr,
+                is_task: fallbackResult.is_task ?? false,
+                status: fallbackResult.status || 'completed',
+                history: fallbackResult.history || [],
+                steps_executed: fallbackResult.steps_executed ?? 0,
+              });
+              return;
+            }
+          } catch (fallbackErr) {
+            console.error('[api] Fallback to runComputerUseGoal also failed:', fallbackErr);
+          }
+        }
+        throw new Error(errDetail);
       }
 
       const reader = response.body?.getReader();
@@ -185,8 +194,14 @@ export const computerUseApi = {
         // Intentionally aborted on user interrupt — do not trigger client fallback
         return;
       }
-      console.warn('[api] Network error during stream, engaging client fallback:', netErr);
-      executeClientFallback(goal);
+      const msg = String(netErr?.message || '');
+      const isTransportDisconnect = !msg || /failed to fetch|networkerror|load failed/i.test(msg);
+      if (isTransportDisconnect) {
+        console.warn('[api] Network error during stream, engaging client fallback:', netErr);
+        executeClientFallback(goal);
+        return;
+      }
+      throw netErr;
     }
   },
 
@@ -207,19 +222,23 @@ export const computerUseApi = {
     return data;
   },
 
-  async observeScreenState(tagElements = true): Promise<{
+  async observeScreenState(tagElements = true, maskSensitive = true): Promise<{
     status: string;
+    blocked?: boolean;
+    error?: string | null;
     screen_width: number;
     screen_height: number;
     active_window: string;
     detected_elements_count: number;
     detected_elements: Array<any>;
+    masked_regions_count?: number;
+    image_mime?: string;
     som_base64_image?: string;
     base64_image?: string;
     timestamp: number;
   }> {
     const { data } = await apiClient.get('/computer-use/observe', {
-      params: { tag_elements: tagElements },
+      params: { tag_elements: tagElements, mask_sensitive: maskSensitive },
     });
     return data;
   },
@@ -229,6 +248,7 @@ export const computerUseApi = {
     x?: number;
     y?: number;
     text?: string;
+    app_name?: string;
     key?: string;
     direction?: string;
     amount?: number;

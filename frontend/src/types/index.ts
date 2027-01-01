@@ -72,20 +72,6 @@ export interface ChatResponse {
   tool_calls: ToolCallInfo[];
 }
 
-export interface ConversationSummary {
-  id: string;
-  summary: string | null;
-  created_at: string;
-  message_count: number;
-}
-
-export interface ConversationDetail {
-  id: string;
-  summary: string | null;
-  created_at: string;
-  messages: MessageItem[];
-}
-
 export interface LaptopToolSchema {
   name: string;
   description: string;
@@ -135,6 +121,8 @@ export interface VoiceConfigResponse {
   tts_voice: string;
   tts_speed: number;
   interrupt_enabled: boolean;
+  auto_listen?: boolean;
+  auto_voice_response?: boolean;
   vad_uses_silero?: boolean;
 }
 

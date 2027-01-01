@@ -10,11 +10,30 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
+import traceback
+from pathlib import Path
 
 from seyal_ai.core.config import load_settings
 from seyal_ai.database.engine import close_engine, init_engine
 from seyal_ai.utils.logging import get_logger, setup_logging
+
+
+def _ensure_windowed_stdio() -> None:
+    """Redirect None stdio streams in PyInstaller console=False builds."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    try:
+        log_dir = Path.home() / ".seyal_ai" / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        stream = open(log_dir / "backend_stdio.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+    except Exception:
+        stream = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
 
 
 async def _startup() -> None:
@@ -38,6 +57,11 @@ async def _shutdown() -> None:
     """Clean up all Seyal AI subsystems."""
     log = get_logger("main")
     log.info("Shutting down Seyal AI...")
+    try:
+        from seyal_ai.database.sync import sync_manager
+        await sync_manager.stop()
+    except Exception:
+        pass
     await close_engine()
     log.info("Seyal AI stopped")
 
@@ -78,6 +102,7 @@ def run_api_server() -> None:
 
 def main() -> None:
     """Synchronous entry point (called from `seyal_ai` command)."""
+    _ensure_windowed_stdio()
     parser = argparse.ArgumentParser(
         prog="seyal_ai",
         description="Seyal AI — Voice-first, cross-device personal AI agent",
@@ -111,25 +136,39 @@ def main() -> None:
             sys.exit(0)
     else:
         # API mode
-        import uvicorn
+        try:
+            import uvicorn
 
-        from seyal_ai.core.config import load_settings
+            from seyal_ai.core.config import load_settings
 
-        settings = load_settings()
+            settings = load_settings()
 
-        host = args.host or settings.api.host
-        port = args.port or settings.api.port
+            host = args.host or settings.api.host
+            port = args.port or settings.api.port
 
-        from seyal_ai.api.app import create_app
-        app = create_app()
+            from seyal_ai.api.app import create_app
 
-        uvicorn.run(
-            app,
-            host=host,
-            port=port,
-            log_level=settings.log_level.lower(),
-            reload=False,
-        )
+            app = create_app()
+
+            is_frozen = bool(getattr(sys, "frozen", False))
+            uvicorn.run(
+                app,
+                host=host,
+                port=port,
+                log_level=settings.log_level.lower(),
+                reload=False,
+                use_colors=False,
+                log_config=None if is_frozen else uvicorn.config.LOGGING_CONFIG,
+            )
+        except Exception:
+            try:
+                log_dir = Path.home() / ".seyal_ai" / "logs"
+                log_dir.mkdir(parents=True, exist_ok=True)
+                err_file = log_dir / "backend_startup_error.log"
+                err_file.write_text(traceback.format_exc(), encoding="utf-8")
+            except Exception:
+                pass
+            raise
 
 
 if __name__ == "__main__":

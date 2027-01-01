@@ -3,7 +3,15 @@ export interface AgentStep {
   order: number;
   description: string;
   tool_name: string;
-  status: 'running' | 'completed' | 'failed' | 'pending';
+  status:
+    | 'running'
+    | 'completed'
+    | 'failed'
+    | 'pending'
+    | 'cancelled'
+    | 'skipped'
+    | 'awaiting_confirmation'
+    | 'awaiting_clarification';
   started_at?: number | string | null;
   completed_at?: number | string | null;
   error?: string | null;
@@ -17,7 +25,19 @@ export interface AgentTask {
     description: string;
     created_at?: number | string;
   };
-  status: 'in_progress' | 'running' | 'waiting_permission' | 'completed' | 'cancelled' | 'failed' | 'pending';
+  status:
+    | 'in_progress'
+    | 'running'
+    | 'waiting_permission'
+    | 'paused'
+    | 'planning'
+    | 'completed'
+    | 'cancelled'
+    | 'failed'
+    | 'pending';
+  permission_state?: string | null;
+  needs_permission?: boolean;
+  source?: 'planner' | 'computer_use';
   total_steps?: number;
   completed_steps?: number;
   task_type?: 'immediate' | 'scheduled' | 'continuous' | 'conditional';
@@ -29,6 +49,21 @@ export interface AgentTask {
   started_at?: number | string | null;
   completed_at?: number | string | null;
 }
+
+export const isTaskAwaitingPermission = (task: any): boolean => {
+  if (!task) return false;
+  if (task.status === 'waiting_permission' || task.needs_permission === true) return true;
+  if (task.status === 'paused') {
+    if (task.permission_state === 'pending') return true;
+    if (
+      Array.isArray(task.steps) &&
+      task.steps.some((s: any) => s?.status === 'awaiting_confirmation')
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export const formatDuration = (started?: any, completed?: any) => {
   if (!started) return null;

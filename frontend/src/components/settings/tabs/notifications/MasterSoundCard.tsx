@@ -128,7 +128,7 @@ export const MasterSoundCard: React.FC<MasterSoundCardProps> = ({
                           type="button"
                           onClick={() => {
                             updateNotifSetting('soundPreset', preset.id as any);
-                            onPlayPreset(preset.id, (notifSettings.soundVolume || 80) / 100);
+                            onPlayPreset(preset.id, (notifSettings.soundVolume ?? 80) / 100);
                           }}
                           className={`text-[10px] font-semibold px-2 py-1 rounded-md transition-all cursor-pointer ${
                             isSelected
@@ -141,7 +141,7 @@ export const MasterSoundCard: React.FC<MasterSoundCardProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => onPlayPreset(preset.id, (notifSettings.soundVolume || 80) / 100)}
+                          onClick={() => onPlayPreset(preset.id, (notifSettings.soundVolume ?? 80) / 100)}
                           className="p-1 text-slate-400 hover:text-cyan-300 cursor-pointer"
                           title="Play preview"
                         >

@@ -2,8 +2,6 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { User, Session } from '@supabase/supabase-js';
 import { supabase, withTimeout } from '../services/supabase';
 
-import { api } from '../services/api';
-
 interface AuthContextType {
   user: User | null;
   session: Session | null;
@@ -88,7 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
   const [loading, setLoading] = useState(false);
 
-  const purgeLocalSession = async (purgeConversations = false) => {
+  const purgeLocalSession = async () => {
     try {
       await supabase.auth.signOut().catch(() => {});
       setSession(null);
@@ -113,9 +111,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       keysToRemove.forEach((k) => localStorage.removeItem(k));
       sessionStorage.clear();
-      if (purgeConversations) {
-        await api.purgeAllConversations().catch(() => {});
-      }
     } catch (err) {
       console.warn('[AUTH] Session purge notice:', err);
     }
@@ -173,7 +168,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   msg.includes('revoked')
                 ) {
                   console.warn('[AUTH] User confirmed deleted from DB. Signing out:', refreshError);
-                  await purgeLocalSession(true);
+                  await purgeLocalSession();
                   if (isMounted) {
                     setSession(null);
                     setUser(null);
@@ -393,7 +388,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
-    await purgeLocalSession(true);
+    await purgeLocalSession();
   };
 
   return (

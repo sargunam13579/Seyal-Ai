@@ -5,13 +5,11 @@ import type { DataControlSettings } from './types';
 interface ModelTrainingTelemetryCardProps {
   dataControlSettings: DataControlSettings;
   onUpdateSetting: <K extends keyof DataControlSettings>(key: K, val: DataControlSettings[K]) => void;
-  onToggleIncognito: (val: boolean) => void;
 }
 
 export const ModelTrainingTelemetryCard: React.FC<ModelTrainingTelemetryCardProps> = ({
   dataControlSettings,
   onUpdateSetting,
-  onToggleIncognito,
 }) => {
   const renderToggle = (checked: boolean, onChange: (val: boolean) => void) => (
     <button
@@ -61,18 +59,26 @@ export const ModelTrainingTelemetryCard: React.FC<ModelTrainingTelemetryCardProp
           </div>
         </div>
 
-        {/* Ephemeral Incognito Mode */}
-        <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 hover:border-slate-700/80 transition-all">
+        {/* Temporary In-RAM Ephemeral Sessions */}
+        <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-slate-200 flex items-center gap-2">
               <EyeOff className="w-3.5 h-3.5 text-amber-400" />
-              <span>Ephemeral Incognito Session Mode</span>
+              <span>Temporary In-RAM Ephemeral Sessions</span>
+              <span className="text-[9px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono">
+                ALWAYS ACTIVE
+              </span>
             </div>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              When enabled, new chat messages are held only in RAM and discarded upon app close. No messages will be saved to your local disk.
+              Conversations are kept strictly in RAM for active follow-ups and automatically discarded when you close the app or start a new session.
             </p>
           </div>
-          {renderToggle(dataControlSettings.ephemeralIncognitoMode, onToggleIncognito)}
+          <div
+            className="w-11 h-6 flex items-center rounded-full p-1 bg-amber-500/40 justify-end cursor-not-allowed opacity-90"
+            title="Active by design — conversations are never written to disk"
+          >
+            <span className="w-4 h-4 rounded-full bg-amber-200 shadow-md" />
+          </div>
         </div>
 
         {/* Anonymous Diagnostics */}

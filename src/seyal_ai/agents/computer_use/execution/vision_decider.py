@@ -35,6 +35,7 @@ class VisionDeciderMixin:
         _history: list[StepRecord]
 
         async def _build_user_language_prompt(self, current_input: str | None = None) -> str: ...
+        def _build_personalization_prompt(self) -> str: ...
 
     async def _decide_next_action(
         self,
@@ -140,9 +141,17 @@ class VisionDeciderMixin:
             except Exception as e:
                 log.debug("Could not read screenshot image: %s", e)
 
-        lang_prompt = await self._build_user_language_prompt()
+        lang_prompt = await self._build_user_language_prompt(current_input=goal)
+        personalization_prompt = (
+            self._build_personalization_prompt()
+            if hasattr(self, "_build_personalization_prompt")
+            else ""
+        )
         messages = [
-            LLMMessage(role="system", content=COMPUTER_USE_SYSTEM_PROMPT + lang_prompt),
+            LLMMessage(
+                role="system",
+                content=COMPUTER_USE_SYSTEM_PROMPT + personalization_prompt + lang_prompt,
+            ),
             LLMMessage(
                 role="user",
                 content=prompt,

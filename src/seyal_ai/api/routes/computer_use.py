@@ -42,11 +42,36 @@ router = APIRouter(prefix="/computer-use", tags=["Conversational Computer Use"])
 _COMPUTER_USE_AGENT: ConversationalComputerUseAgent | None = None
 
 
-def get_agent() -> ConversationalComputerUseAgent:
+def get_agent(request: Request | None = None) -> ConversationalComputerUseAgent:
     global _COMPUTER_USE_AGENT
+    if request is not None:
+        brain = getattr(request.app.state, "brain", None)
+        if brain is not None and getattr(brain, "computer_use_agent", None) is not None:
+            return brain.computer_use_agent
     if _COMPUTER_USE_AGENT is None:
         _COMPUTER_USE_AGENT = ConversationalComputerUseAgent()
     return _COMPUTER_USE_AGENT
+
+
+def _serialize_step_history(history: list[Any]) -> list[dict[str, Any]]:
+    """Convert StepRecord dataclass instances into JSON-serializable dictionaries."""
+    serialized: list[dict[str, Any]] = []
+    for item in history or []:
+        if isinstance(item, dict):
+            serialized.append(item)
+        else:
+            action = getattr(item, "action", None)
+            serialized.append(
+                {
+                    "step": getattr(item, "step_number", 0),
+                    "thought": getattr(item, "thought", ""),
+                    "action": str(getattr(action, "action_type", "")) if action else "",
+                    "coordinates": [getattr(action, "x", None), getattr(action, "y", None)] if action else [None, None],
+                    "success": bool(getattr(item, "success", True)),
+                    "elapsed_seconds": getattr(item, "elapsed_seconds", 0.0),
+                }
+            )
+    return serialized
 
 
 class RunGoalRequest(BaseModel):
@@ -62,113 +87,27 @@ class SteerRequest(BaseModel):
 
 
 class DirectActionRequest(BaseModel):
-    action_type: str = Field(..., description="Action primitive: click, double_click, right_click, type_text, hotkey, mouse_scroll")
+    action_type: str = Field(..., description="Action primitive: click, double_click, right_click, type_text, hotkey, mouse_scroll, open_app, focus_window, window_close")
     x: int | None = None
     y: int | None = None
     text: str | None = None
+    app_name: str | None = None
     key: str | None = None
     direction: str = "down"
     amount: int = 3
 
 
 @router.get("/status")
-async def get_computer_use_status() -> dict[str, Any]:
+async def get_computer_use_status(request: Request) -> dict[str, Any]:
     """Get current status, telemetry, and step history of the computer-use agent."""
-    agent = get_agent()
+    agent = get_agent(request)
     is_task_running = getattr(agent, "is_task_running", False)
     return {
         "status": str(agent.status),
         "is_task": bool(is_task_running),
         "history_count": len(agent.history),
-        "history": [
-            {
-                "step": s.step_number,
-                "thought": s.thought,
-                "action": str(s.action.action_type),
-                "coordinates": (s.action.x, s.action.y),
-                "success": s.success,
-                "elapsed_seconds": s.elapsed_seconds,
-            }
-            for s in agent.history
-        ],
+        "history": _serialize_step_history(agent.history),
     }
-
-
-async def _persist_computer_use_turn(
-    target_conv_id: str,
-    goal: str,
-    narration: str,
-    status: str,
-    steps_count: int,
-    brain: Any | None = None,
-) -> None:
-    """Non-blocking background helper to persist computer-use conversation and messages to Supabase."""
-    try:
-        from sqlalchemy import select
-
-        from seyal_ai.database.engine import get_session
-        from seyal_ai.database.models import Session as DBSession
-        from seyal_ai.database.models import User
-        from seyal_ai.database.repositories.conversation import ConversationRepository
-
-        async with get_session() as session:
-            repo = ConversationRepository(session)
-            conv = await repo.get_conversation(target_conv_id)
-            if conv is None:
-                user_res = await session.execute(select(User).limit(1))
-                db_user = user_res.scalar_one_or_none()
-                if db_user is None:
-                    db_user = User(name="User")
-                    session.add(db_user)
-                    await session.flush()
-
-                sess_res = await session.execute(select(DBSession).where(DBSession.user_id == db_user.id).limit(1))
-                db_session = sess_res.scalar_one_or_none()
-                if db_session is None:
-                    db_session = DBSession(user_id=db_user.id)
-                    session.add(db_session)
-                    await session.flush()
-
-                # Gather existing titles in agent category for strict uniqueness
-                all_convs, _ = await repo.list_conversations(offset=0, limit=200)
-                existing_titles = {
-                    (c.summary or "").replace("[Computer-Use]", "").strip().lower()
-                    for c in all_convs
-                    if (c.summary or "").startswith("[Computer-Use]")
-                }
-                from seyal_ai.services.title_service import generate_ai_title_for_first_turn
-                clean_initial_title = await generate_ai_title_for_first_turn(
-                    first_message=goal,
-                    existing_category_titles=existing_titles,
-                    brain=brain,
-                    is_computer_use=True,
-                )
-                clean_summary = f"[Computer-Use] {clean_initial_title}"
-                conv = await repo.create_conversation(
-                    session_id=db_session.id,
-                    summary=clean_summary,
-                    conversation_id=target_conv_id,
-                )
-
-            await repo.add_message(conversation_id=conv.id, role="user", content=goal)
-            assistant_content = (
-                narration
-                or f"Task {status}. {steps_count} autonomous steps executed on Windows."
-            )
-            await repo.add_message(conversation_id=conv.id, role="assistant", content=assistant_content)
-            await session.commit()
-
-            # Trigger periodic dynamic title evaluation in background if due
-            from seyal_ai.services.title_service import run_periodic_title_update_if_needed
-            await run_periodic_title_update_if_needed(
-                conversation_id=conv.id,
-                session=session,
-                repo=repo,
-                brain=brain,
-                is_computer_use=True,
-            )
-    except Exception as db_err:
-        log.warning("Computer-Use background database persistence notice: %s", db_err)
 
 
 @router.post("/run")
@@ -178,7 +117,7 @@ async def run_computer_use_goal(
     request: Request,
 ) -> dict[str, Any]:
     """Start an autonomous conversational computer-use goal or handle stop commands."""
-    agent = get_agent()
+    agent = get_agent(request)
     goal_lower = req.goal.strip().lower()
 
     from seyal_ai.core.telemetry_hub import TelemetryHub
@@ -262,25 +201,6 @@ async def run_computer_use_goal(
     # 3. Launch task
     result = await agent.run_goal(goal=req.goal, auto_confirm=req.auto_confirm)
 
-    # 4. Non-blocking background database persistence
-    active_conv_id = req.conversation_id or str(uuid.uuid4())
-    steps_taken = len(result.get("history", []))
-    final_narr = result.get("narration") or ""
-    final_status = result.get("status", "completed")
-    brain = getattr(request.app.state, "brain", None)
-
-    asyncio.create_task(
-        _persist_computer_use_turn(
-            target_conv_id=active_conv_id,
-            goal=req.goal,
-            narration=final_narr,
-            status=final_status,
-            steps_count=steps_taken,
-            brain=brain,
-        )
-    )
-
-    result["conversation_id"] = active_conv_id
     return result
 
 
@@ -292,7 +212,7 @@ async def stream_computer_use_goal(
     """
     Stream conversational or computer-use responses in real-time using Server-Sent Events (SSE).
     """
-    agent = get_agent()
+    agent = get_agent(request)
     goal_lower = req.goal.strip().lower()
 
     # 1. Stop keywords check
@@ -324,7 +244,6 @@ async def stream_computer_use_goal(
         agent._status = AgentStatus.IDLE
 
     active_conv_id = req.conversation_id or str(uuid.uuid4())
-    brain = getattr(request.app.state, "brain", None)
 
     # Classify intent (instantaneous < 0.1ms deterministic routing)
     intent = await agent._classify_intent(req.goal)
@@ -339,73 +258,36 @@ async def stream_computer_use_goal(
 
             full_text = "".join(collected_chunks).strip() or UNIVERSAL_CONVO_FALLBACK
             yield f"data: {json.dumps({'type': 'done', 'conversation_id': active_conv_id, 'narration': full_text, 'is_task': False, 'status': 'completed'})}\n\n"
-
-            # Background persistence & title service
-            asyncio.create_task(
-                _persist_computer_use_turn(
-                    target_conv_id=active_conv_id,
-                    goal=req.goal,
-                    narration=full_text,
-                    status="completed",
-                    steps_count=0,
-                    brain=brain,
-                )
-            )
         elif intent == "SYSTEM_WEATHER":
             yield f"data: {json.dumps({'type': 'start', 'conversation_id': active_conv_id, 'is_task': False})}\n\n"
             res = await agent._handle_weather_query(req.goal)
             narr = res.get("narration", "")
             yield f"data: {json.dumps({'type': 'chunk', 'text': narr})}\n\n"
             yield f"data: {json.dumps({'type': 'done', 'conversation_id': active_conv_id, 'narration': narr, 'is_task': False, 'status': 'completed'})}\n\n"
-            asyncio.create_task(
-                _persist_computer_use_turn(
-                    target_conv_id=active_conv_id,
-                    goal=req.goal,
-                    narration=narr,
-                    status="completed",
-                    steps_count=0,
-                    brain=brain,
-                )
-            )
         elif intent == "SYSTEM_BATTERY":
             yield f"data: {json.dumps({'type': 'start', 'conversation_id': active_conv_id, 'is_task': False})}\n\n"
             res = await agent._handle_battery_query(req.goal)
             narr = res.get("narration", "")
             yield f"data: {json.dumps({'type': 'chunk', 'text': narr})}\n\n"
             yield f"data: {json.dumps({'type': 'done', 'conversation_id': active_conv_id, 'narration': narr, 'is_task': False, 'status': 'completed'})}\n\n"
-            asyncio.create_task(
-                _persist_computer_use_turn(
-                    target_conv_id=active_conv_id,
-                    goal=req.goal,
-                    narration=narr,
-                    status="completed",
-                    steps_count=0,
-                    brain=brain,
-                )
-            )
         else:
             # OS Task execution
-            ack_narration = await generate_task_acknowledgment(req.goal, agent._router)
-            yield f"data: {json.dumps({'type': 'start', 'conversation_id': active_conv_id, 'is_task': True})}\n\n"
-            yield f"data: {json.dumps({'type': 'ack', 'text': ack_narration})}\n\n"
+            try:
+                ack_narration = await generate_task_acknowledgment(req.goal, agent._router)
+                yield f"data: {json.dumps({'type': 'start', 'conversation_id': active_conv_id, 'is_task': True})}\n\n"
+                yield f"data: {json.dumps({'type': 'ack', 'text': ack_narration})}\n\n"
 
-            result = await agent.run_goal(goal=req.goal, auto_confirm=req.auto_confirm)
-            final_narr = result.get("narration") or ack_narration
-            steps_taken = len(result.get("history", []))
-            final_status = result.get("status", "completed")
+                result = await agent.run_goal(goal=req.goal, auto_confirm=req.auto_confirm)
+                final_narr = result.get("narration") or ack_narration
+                serialized_history = _serialize_step_history(result.get("history", []))
+                steps_taken = len(serialized_history)
+                final_status = result.get("status", "completed")
 
-            yield f"data: {json.dumps({'type': 'done', 'conversation_id': active_conv_id, 'narration': final_narr, 'is_task': True, 'status': final_status, 'history': result.get('history', []), 'steps_executed': steps_taken})}\n\n"
-
-            asyncio.create_task(
-                _persist_computer_use_turn(
-                    target_conv_id=active_conv_id,
-                    goal=req.goal,
-                    narration=final_narr,
-                    status=final_status,
-                    steps_count=steps_taken,
-                    brain=brain,
-                )
-            )
+                yield f"data: {json.dumps({'type': 'done', 'conversation_id': active_conv_id, 'narration': final_narr, 'is_task': True, 'status': final_status, 'error': result.get('error'), 'history': serialized_history, 'steps_executed': steps_taken})}\n\n"
+            except Exception as stream_err:
+                log.exception("Computer-use SSE stream error: %s", stream_err)
+                err_msg = f"Computer-use execution error: {stream_err}"
+                yield f"data: {json.dumps({'type': 'done', 'conversation_id': active_conv_id, 'narration': err_msg, 'is_task': True, 'status': 'failed', 'error': err_msg, 'history': [], 'steps_executed': 0})}\n\n"
 
     return StreamingResponse(
         sse_generator(),
@@ -419,9 +301,9 @@ async def stream_computer_use_goal(
 
 
 @router.post("/steer")
-async def steer_computer_use(req: SteerRequest) -> dict[str, Any]:
+async def steer_computer_use(req: SteerRequest, request: Request) -> dict[str, Any]:
     """Inject conversational guidance mid-execution into the active Computer-Use agent."""
-    agent = get_agent()
+    agent = get_agent(request)
     await agent.steer(SteeringInstruction(instruction=req.instruction, interrupt_current_action=req.interrupt))
     return {
         "status": "steered",
@@ -431,9 +313,9 @@ async def steer_computer_use(req: SteerRequest) -> dict[str, Any]:
 
 
 @router.post("/stop")
-async def stop_computer_use() -> dict[str, Any]:
+async def stop_computer_use(request: Request) -> dict[str, Any]:
     """Emergency stop any currently running computer-use operation."""
-    agent = get_agent()
+    agent = get_agent(request)
     agent.request_stop()
     return {
         "status": "stopped",
@@ -442,17 +324,50 @@ async def stop_computer_use() -> dict[str, Any]:
 
 
 @router.get("/observe")
-async def observe_screen_state(tag_elements: bool = True) -> dict[str, Any]:
-    """Capture live screen state and Set-of-Marks tagged elements."""
-    agent = get_agent()
-    obs = await agent.observe(tag_elements=tag_elements)
+async def observe_screen_state(
+    request: Request,
+    tag_elements: bool | None = None,
+    mask_sensitive: bool | None = None,
+) -> dict[str, Any]:
+    """Capture live screen state with Set-of-Marks grounding, sensitive-field masking, and permission enforcement."""
+    from seyal_ai.security.permissions import PermissionScope, get_permission_engine
+
+    settings = getattr(request.app.state, "settings", None)
+    perm_storage = settings.resolved_data_dir / "permissions.json" if settings is not None else None
+    perm_engine = get_permission_engine(storage_path=perm_storage)
+    screen_status = perm_engine.get_scope_status(PermissionScope.SCREEN_CAPTURE)
+    if screen_status is not None and (screen_status.mode == "block" or not screen_status.granted):
+        return {
+            "status": "blocked",
+            "blocked": True,
+            "error": "Screen Capture & Multimodal Vision permission is blocked in Settings → Permissions.",
+            "screen_width": 0,
+            "screen_height": 0,
+            "active_window": "",
+            "detected_elements_count": 0,
+            "detected_elements": [],
+            "masked_regions_count": 0,
+            "image_mime": "image/png",
+            "som_base64_image": None,
+            "base64_image": None,
+            "timestamp": 0.0,
+        }
+
+    agent = get_agent(request)
+    obs = await agent.observe(tag_elements=tag_elements, mask_sensitive=mask_sensitive)
+    if not obs.blocked:
+        perm_engine.record_access(PermissionScope.SCREEN_CAPTURE, accessor="Screen Observer")
     return {
-        "status": "observed",
+        "status": "blocked" if obs.blocked else "observed",
+        "blocked": bool(obs.blocked),
+        "error": obs.error,
         "screen_width": obs.screen_width,
         "screen_height": obs.screen_height,
         "active_window": obs.active_window,
         "detected_elements_count": len(obs.detected_elements),
         "detected_elements": obs.detected_elements,
+        "masked_regions_count": obs.masked_regions_count,
+        "image_mime": obs.image_mime,
         "som_base64_image": obs.som_base64_image,
         "base64_image": obs.base64_image,
         "timestamp": obs.timestamp,
@@ -460,8 +375,8 @@ async def observe_screen_state(tag_elements: bool = True) -> dict[str, Any]:
 
 
 @router.post("/action")
-async def execute_direct_action(req: DirectActionRequest) -> dict[str, Any]:
-    """Directly execute a single low-level computer action without full autonomous loop."""
+async def execute_direct_action(req: DirectActionRequest, request: Request) -> dict[str, Any]:
+    """Directly execute a single low-level computer action using the active runtime executor."""
     try:
         act_type = ActionType(req.action_type)
     except ValueError as err:
@@ -469,12 +384,14 @@ async def execute_direct_action(req: DirectActionRequest) -> dict[str, Any]:
             status_code=400, detail=f"Unsupported action type '{req.action_type}'"
         ) from err
 
-    executor = ComputerActionExecutor()
+    agent = get_agent(request)
+    executor = getattr(agent, "_executor", None) or ComputerActionExecutor()
     action = ComputerAction(
         action_type=act_type,
         x=req.x,
         y=req.y,
         text=req.text,
+        app_name=req.app_name,
         key=req.key,
         direction=req.direction,
         amount=req.amount,
@@ -484,8 +401,8 @@ async def execute_direct_action(req: DirectActionRequest) -> dict[str, Any]:
 
 
 @router.get("/welcome")
-async def get_welcome_greeting(user_name: str = "Friend") -> dict[str, Any]:
+async def get_welcome_greeting(request: Request, user_name: str = "Friend") -> dict[str, Any]:
     """Generate dynamic, context-aware personalized welcome greeting based on memory and time of day."""
-    agent = get_agent()
+    agent = get_agent(request)
     greeting = await agent.generate_welcome_greeting(user_name=user_name)
     return {"greeting": greeting}

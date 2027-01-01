@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Database, ShieldCheck, Download, EyeOff, RotateCcw, Archive } from 'lucide-react';
 import type { DataControlSettings } from './types';
 
@@ -17,6 +17,8 @@ export const DataControlsHeaderHUD: React.FC<DataControlsHeaderHUDProps> = ({
   onResetDefaults,
   onExportMasterArchive,
 }) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+
   return (
     <div className="px-6 sm:px-8 py-4 border-b border-blue-500/20 shrink-0 sticky top-0 bg-[#080e1d]/95 backdrop-blur-md z-40 shadow-lg shadow-black/40">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -37,22 +39,45 @@ export const DataControlsHeaderHUD: React.FC<DataControlsHeaderHUDProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={onResetDefaults}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 text-xs font-medium text-slate-300 transition-all cursor-pointer"
-            title="Reset data controls to defaults"
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
-            <span>Reset</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          {confirmReset ? (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/50 text-xs">
+              <span className="text-amber-200 font-medium">Reset defaults?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmReset(false);
+                  onResetDefaults();
+                }}
+                className="px-2 py-0.5 rounded bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer"
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/60 text-xs font-medium text-slate-300 transition-all cursor-pointer"
+              title="Reset data controls to defaults"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+              <span>Reset</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onExportMasterArchive}
             disabled={isExportingData}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 text-xs font-bold text-white shadow-md shadow-blue-950/50 border border-blue-400/40 transition-all cursor-pointer disabled:opacity-50"
-            title="Download all chats, tasks, memories, and rules in 1 archive"
+            title="Download tasks, memories, settings, and rules in 1 archive"
           >
             <Archive className="w-3.5 h-3.5" />
             <span>{exportTypeLoading === 'master' ? 'Archiving...' : 'Export Complete Archive'}</span>
@@ -80,15 +105,11 @@ export const DataControlsHeaderHUD: React.FC<DataControlsHeaderHUDProps> = ({
 
         <div className="px-3 py-2 rounded-lg bg-slate-900/60 border border-slate-800 flex items-center justify-between">
           <span className="text-slate-400 flex items-center gap-1.5">
-            <EyeOff className="w-3.5 h-3.5 text-blue-400" />
-            Incognito Mode:
+            <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+            Session Mode:
           </span>
-          <span
-            className={`font-semibold font-mono ${
-              dataControlSettings.ephemeralIncognitoMode ? 'text-amber-400' : 'text-slate-500'
-            }`}
-          >
-            {dataControlSettings.ephemeralIncognitoMode ? 'ACTIVE' : 'OFF'}
+          <span className="font-semibold font-mono text-amber-400">
+            IN-RAM ONLY
           </span>
         </div>
 
@@ -97,7 +118,13 @@ export const DataControlsHeaderHUD: React.FC<DataControlsHeaderHUDProps> = ({
             <Database className="w-3.5 h-3.5 text-indigo-400" />
             Cloud Data Vault:
           </span>
-          <span className="font-semibold text-indigo-300 font-mono">SUPABASE SYNC</span>
+          <span
+            className={`font-semibold font-mono ${
+              dataControlSettings.cloudProfileSync ? 'text-indigo-300' : 'text-emerald-300'
+            }`}
+          >
+            {dataControlSettings.cloudProfileSync ? 'SUPABASE SYNC' : 'LOCAL ONLY'}
+          </span>
         </div>
       </div>
     </div>

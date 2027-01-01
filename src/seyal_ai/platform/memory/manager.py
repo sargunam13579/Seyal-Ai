@@ -182,3 +182,14 @@ class MemoryManager:
     async def get_stats(self) -> dict[str, Any]:
         """Get summary stats."""
         return await self._storage.get_stats()
+
+
+_SHARED_MEMORY_MANAGER: MemoryManager | None = None
+
+
+def get_memory_manager() -> MemoryManager:
+    """Return the process-wide shared MemoryManager instance."""
+    global _SHARED_MEMORY_MANAGER
+    if _SHARED_MEMORY_MANAGER is None:
+        _SHARED_MEMORY_MANAGER = MemoryManager()
+    return _SHARED_MEMORY_MANAGER

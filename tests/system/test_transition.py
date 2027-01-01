@@ -24,7 +24,7 @@ import pytest
 from sqlalchemy import select
 
 from seyal_ai.database.engine import close_engine, get_session, init_engine
-from seyal_ai.database.models import Conversation, SyncOutbox, User
+from seyal_ai.database.models import MemoryEntry, SyncOutbox, User
 from seyal_ai.database.models import Session as DBSession
 from seyal_ai.database.sync import DatabaseSyncManager
 from seyal_ai.devices.types import DeviceNode, DeviceStatusEnum, DeviceType, TaskHandoffPayload
@@ -99,16 +99,16 @@ class TestOfflineQueueing:
             session.add(s)
             await session.flush()
 
-            conv = Conversation(session_id=s.id, summary="Offline Planning")
-            session.add(conv)
+            mem = MemoryEntry(user_id=user.id, memory_type="semantic", content="Offline Planning")
+            session.add(mem)
             await session.flush()
 
             # Queue outbox item representing offline creation
             outbox_item = SyncOutbox(
-                entity_type="conversation",
-                entity_id=conv.id,
+                entity_type="memory",
+                entity_id=mem.id,
                 action="CREATE",
-                payload={"summary": conv.summary},
+                payload={"content": mem.content},
             )
             session.add(outbox_item)
             await session.commit()
@@ -120,7 +120,7 @@ class TestOfflineQueueing:
             item = result.scalar_one_or_none()
             assert item is not None
             assert item.action == "CREATE"
-            assert item.entity_type == "conversation"
+            assert item.entity_type == "memory"
 
         await close_engine()
 
@@ -147,12 +147,12 @@ class TestReconnectionOutboxFlush:
             s = DBSession(user_id=user.id)
             session.add(s)
             await session.flush()
-            conv = Conversation(session_id=s.id, summary="Topic 1")
-            session.add(conv)
+            mem = MemoryEntry(user_id=user.id, memory_type="semantic", content="Topic 1")
+            session.add(mem)
             await session.flush()
 
-            item1 = SyncOutbox(entity_type="conversation", entity_id=conv.id, action="CREATE")
-            item2 = SyncOutbox(entity_type="conversation", entity_id=conv.id, action="UPDATE", payload={"summary": "Topic 1 Updated"})
+            item1 = SyncOutbox(entity_type="memory", entity_id=mem.id, action="CREATE")
+            item2 = SyncOutbox(entity_type="memory", entity_id=mem.id, action="UPDATE", payload={"content": "Topic 1 Updated"})
             session.add_all([item1, item2])
             await session.commit()
 
@@ -165,7 +165,7 @@ class TestReconnectionOutboxFlush:
 
         with patch("seyal_ai.database.sync.get_cloud_session") as mock_get_cloud:
             mock_get_cloud.return_value.__aenter__.return_value = mock_cloud_session
-            with patch.object(sync_mgr, "_push_single_conversation_to_cloud", new_callable=AsyncMock):
+            with patch.object(sync_mgr, "_push_outbox_item_to_cloud", new_callable=AsyncMock):
                 await sync_mgr.flush_outbox_one_by_one()
 
         # 3. Verify outbox items are pruned from local SQLite
@@ -198,13 +198,13 @@ class TestMidFlushDisruptionResilience:
             s = DBSession(user_id=user.id)
             session.add(s)
             await session.flush()
-            conv1 = Conversation(session_id=s.id, summary="Conv 1")
-            conv2 = Conversation(session_id=s.id, summary="Conv 2")
-            session.add_all([conv1, conv2])
+            mem1 = MemoryEntry(user_id=user.id, memory_type="semantic", content="Mem 1")
+            mem2 = MemoryEntry(user_id=user.id, memory_type="semantic", content="Mem 2")
+            session.add_all([mem1, mem2])
             await session.flush()
 
-            item1 = SyncOutbox(entity_type="conversation", entity_id=conv1.id, action="CREATE")
-            item2 = SyncOutbox(entity_type="conversation", entity_id=conv2.id, action="CREATE")
+            item1 = SyncOutbox(entity_type="memory", entity_id=mem1.id, action="CREATE")
+            item2 = SyncOutbox(entity_type="memory", entity_id=mem2.id, action="CREATE")
             session.add_all([item1, item2])
             await session.commit()
             item2_id = item2.id
@@ -214,18 +214,19 @@ class TestMidFlushDisruptionResilience:
         # Mock cloud push where item1 succeeds but item2 raises connection error
         call_count = 0
 
-        async def mock_push(cid, cloud_sess):
+        async def mock_push(item, cloud_sess):
             nonlocal call_count
             call_count += 1
             if call_count > 1:
                 raise ConnectionResetError("Network connection reset mid-sync")
 
         mock_cloud_session = AsyncMock()
+        mock_cloud_session.flush = AsyncMock()
         mock_cloud_session.rollback = AsyncMock()
 
         with patch("seyal_ai.database.sync.get_cloud_session") as mock_get_cloud:
             mock_get_cloud.return_value.__aenter__.return_value = mock_cloud_session
-            with patch.object(sync_mgr, "_push_single_conversation_to_cloud", side_effect=mock_push):
+            with patch.object(sync_mgr, "_push_outbox_item_to_cloud", side_effect=mock_push):
                 await sync_mgr.flush_outbox_one_by_one()
 
         # Item 1 succeeded and was pruned; Item 2 failed and remains in SQLite
@@ -431,35 +432,34 @@ class TestIdempotentSyncReplay:
             s = DBSession(user_id=user.id)
             session.add(s)
             await session.flush()
-            conv = Conversation(session_id=s.id, summary="Initial Summary")
-            session.add(conv)
+            mem = MemoryEntry(user_id=user.id, memory_type="semantic", content="Initial Summary")
+            session.add(mem)
             await session.commit()
-            conv_id = conv.id
+            mem_id = mem.id
 
         # Simulating outbox replay: UPDATE action applied twice
         async with get_session() as session:
             outbox_action = SyncOutbox(
-                entity_type="conversation",
-                entity_id=conv_id,
+                entity_type="memory",
+                entity_id=mem_id,
                 action="UPDATE",
-                payload={"summary": "Replayed Summary Update"},
+                payload={"content": "Replayed Summary Update"},
             )
             session.add(outbox_action)
             await session.commit()
 
         # Both replays yield consistent state
         async with get_session() as session:
-            res = await session.execute(select(Conversation).where(Conversation.id == conv_id))
+            res = await session.execute(select(MemoryEntry).where(MemoryEntry.id == mem_id))
             target = res.scalar_one_or_none()
             assert target is not None
-            # Update applied cleanly
-            target.summary = "Replayed Summary Update"
+            target.content = "Replayed Summary Update"
             await session.commit()
 
         async with get_session() as session:
-            res2 = await session.execute(select(Conversation).where(Conversation.id == conv_id))
+            res2 = await session.execute(select(MemoryEntry).where(MemoryEntry.id == mem_id))
             target2 = res2.scalar_one_or_none()
             assert target2 is not None
-            assert target2.summary == "Replayed Summary Update"
+            assert target2.content == "Replayed Summary Update"
 
         await close_engine()

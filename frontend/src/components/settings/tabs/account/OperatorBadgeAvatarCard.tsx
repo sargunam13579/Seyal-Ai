@@ -8,6 +8,7 @@ interface OperatorBadgeAvatarCardProps {
   identityName?: string;
   email?: string;
   uid: string;
+  isLocalSession?: boolean;
   copiedUid: boolean;
   selectedAvatarId: string;
   currentPreset: AvatarPreset;
@@ -21,6 +22,7 @@ export const OperatorBadgeAvatarCard: React.FC<OperatorBadgeAvatarCardProps> = (
   identityName,
   email,
   uid,
+  isLocalSession = true,
   copiedUid,
   selectedAvatarId,
   currentPreset,
@@ -45,7 +47,7 @@ export const OperatorBadgeAvatarCard: React.FC<OperatorBadgeAvatarCardProps> = (
               {userNameInput || identityName || 'Primary Operator'}
             </h3>
             <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 font-mono font-bold">
-              LOCAL OPERATOR
+              {isLocalSession ? 'LOCAL OPERATOR' : 'CLOUD OPERATOR'}
             </span>
             <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -66,7 +68,7 @@ export const OperatorBadgeAvatarCard: React.FC<OperatorBadgeAvatarCardProps> = (
               className="flex items-center gap-1 text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer group"
               title="Click to copy UID"
             >
-              <span>UID: {uid.slice(0, 14)}...</span>
+              <span>UID: {uid.length > 14 ? `${uid.slice(0, 14)}...` : uid}</span>
               {copiedUid ? (
                 <Check className="w-3.5 h-3.5 text-emerald-400" />
               ) : (

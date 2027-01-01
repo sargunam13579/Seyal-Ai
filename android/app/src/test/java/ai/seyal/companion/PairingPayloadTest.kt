@@ -15,7 +15,7 @@ class PairingPayloadTest {
     }
 
     @Test
-    fun registrationPayloadIncludesPhoneCapabilities() {
+    fun registrationPayloadIncludesCompanionBridgeCapability() {
         val json = CompanionApiClient.buildRegistrationPayload(
             deviceId = "dev_pixel8",
             deviceName = "Pixel 8",
@@ -24,6 +24,34 @@ class PairingPayloadTest {
         assertEquals("dev_pixel8", json.getString("device_id"))
         assertEquals("phone", json.getString("device_type"))
         val caps = json.getJSONArray("capabilities")
-        assertTrue(caps.length() >= 4)
+        assertTrue(caps.length() >= 5)
+        assertEquals("companion_bridge", caps.getString(0))
+    }
+
+    @Test
+    fun parsePendingCommandsExtractsParametersAndAckPayload() {
+        val sampleResponse = """
+            {
+              "device_id": "dev_pixel8",
+              "count": 1,
+              "commands": [
+                {
+                  "command_id": "cmd_abc123",
+                  "command_type": "flashlight",
+                  "parameters": { "enabled": "true" }
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = CompanionApiClient.parsePendingCommands(sampleResponse)
+        assertEquals(1, parsed.size)
+        assertEquals("cmd_abc123", parsed[0].commandId)
+        assertEquals("flashlight", parsed[0].commandType)
+        assertEquals("true", parsed[0].parameters["enabled"])
+
+        val ack = CompanionApiClient.buildCommandAckPayload("cmd_abc123", true, "Flashlight enabled")
+        assertEquals("cmd_abc123", ack.getString("command_id"))
+        assertTrue(ack.getBoolean("success"))
+        assertEquals("Flashlight enabled", ack.getString("message"))
     }
 }

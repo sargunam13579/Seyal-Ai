@@ -11,21 +11,23 @@ import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from seyal_ai.api.middleware import ErrorHandlerMiddleware, RequestIdMiddleware
 from seyal_ai.api.routes import (
     accessibility_api,
+    android,
     auth,
     automation,
     awareness_api,
     browser,
     chat,
     computer_use,
-    conversations,
+    creative,
     devices,
+    documents,
     health,
     identity,
     laptop,
@@ -37,9 +39,11 @@ from seyal_ai.api.routes import (
     permissions_api,
     personal,
     personalization,
+    proactive,
     profile,
     research,
     safety_api,
+    settings_api,
     system_maintenance,
     tasks,
     user_hub,
@@ -49,6 +53,7 @@ from seyal_ai.api.routes import (
 from seyal_ai.core.brain import SeyalAiBrain
 from seyal_ai.core.config import SeyalAiSettings, load_settings
 from seyal_ai.database.engine import close_engine, init_engine
+from seyal_ai.security.supabase_auth import require_api_access
 from seyal_ai.utils.logging import get_logger, setup_logging
 
 log = get_logger("api.app")
@@ -78,6 +83,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     log.info("Starting Seyal AI API v%s", settings.version)
 
+    # Restore persisted voice configuration overrides before initializing Brain/pipeline
+    voice.apply_persisted_voice_config(settings)
+
+    # Enforce persisted storage retention & cache quota policy on startup (when auto-clean is enabled)
+    try:
+        settings_api.enforce_persisted_storage_policy(settings)
+    except Exception as stor_err:
+        log.debug("Startup storage policy check notice: %s", stor_err)
+
     # Initialize database
     local_db_url = f"sqlite+aiosqlite:///{settings.resolved_data_dir / 'seyal_ai.db'}"
     cloud_db_url = settings.database_url if ("postgres" in (settings.database_url or "")) else None
@@ -90,6 +104,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Initialize the AI Brain
     brain = SeyalAiBrain(settings)
     app.state.brain = brain
+
+    # Apply persisted Data Controls (incognito memory pause & cloud sync toggle) on startup
+    try:
+        settings_api.apply_persisted_data_controls(settings, brain=brain)
+    except Exception as dc_err:
+        log.debug("Startup data-controls check notice: %s", dc_err)
 
     try:
         await brain.initialize()
@@ -104,6 +124,30 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             e,
         )
 
+    # Initialize enabled MCP servers non-blocking and sync discovered tools into Brain registry
+    from seyal_ai.mcp.manager import get_mcp_manager
+
+    mcp_mgr = get_mcp_manager(storage_path=settings.resolved_data_dir / "mcp_servers.json")
+    try:
+        await mcp_mgr.initialize(registry=getattr(brain, "_registry", None))
+    except Exception as mcp_err:
+        log.warning("MCP manager initialization notice: %s", mcp_err)
+
+    # Subscribe notification dispatcher to EventBus task lifecycle alerts
+    from seyal_ai.notifications.dispatcher import subscribe_notification_events
+
+    unsubscribe_notifications = subscribe_notification_events(data_dir=settings.resolved_data_dir)
+
+    # Start proactive worker daemon (due reminders, low battery, scheduled routines)
+    from seyal_ai.services.proactive_daemon import get_proactive_daemon
+
+    proactive_daemon = get_proactive_daemon(data_dir=settings.resolved_data_dir)
+    app.state.proactive_daemon = proactive_daemon
+    try:
+        await proactive_daemon.start()
+    except Exception as pro_err:
+        log.warning("Proactive daemon start notice: %s", pro_err)
+
     log.info(
         "Seyal AI API listening on http://%s:%d",
         settings.api.host,
@@ -114,6 +158,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # --- SHUTDOWN ---
     log.info("Shutting down Seyal AI API...")
+    try:
+        await proactive_daemon.stop()
+    except Exception as pro_stop_err:
+        log.warning("Proactive daemon shutdown notice: %s", pro_stop_err)
+    try:
+        unsubscribe_notifications()
+    except Exception:
+        pass
+    try:
+        await mcp_mgr.shutdown()
+    except Exception as mcp_stop_err:
+        log.warning("MCP shutdown notice: %s", mcp_stop_err)
     from seyal_ai.database.sync import sync_manager
     await sync_manager.stop()
     await close_engine()
@@ -150,11 +206,12 @@ def create_app(settings: SeyalAiSettings | None = None) -> FastAPI:
     app.state.debug = settings.log_level.upper() == "DEBUG"
 
     # --- Middleware (order matters: last added = first executed) ---
-    # CORS
+    # CORS (never pair wildcard '*' with allow_credentials=True)
+    has_wildcard_cors = "*" in settings.api.cors_origins
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.api.cors_origins,
-        allow_credentials=True,
+        allow_credentials=not has_wildcard_cors,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -167,36 +224,41 @@ def create_app(settings: SeyalAiSettings | None = None) -> FastAPI:
 
     # --- Routes ---
     prefix = settings.api.api_prefix
+    protected = [Depends(require_api_access)]
 
     app.include_router(health.router, prefix=prefix)
     app.include_router(auth.router, prefix=prefix)
     app.include_router(profile.router, prefix=prefix)
-    app.include_router(chat.router, prefix=prefix)
-    app.include_router(conversations.router, prefix=prefix)
-    app.include_router(voice.router, prefix=prefix)
-    app.include_router(identity.router, prefix=prefix)
-    app.include_router(identity.wake_router, prefix=prefix)
-    app.include_router(laptop.router, prefix=prefix)
-    app.include_router(vision.router, prefix=prefix)
-    app.include_router(browser.router, prefix=prefix)
-    app.include_router(automation.router, prefix=prefix)
-    app.include_router(memory.router, prefix=prefix)
-    app.include_router(devices.router, prefix=prefix)
-    app.include_router(tasks.router, prefix=prefix)
-    app.include_router(permissions_api.router, prefix=prefix)
     app.include_router(pairing_api.router, prefix=prefix)
-    app.include_router(accessibility_api.router, prefix=prefix)
-    app.include_router(computer_use.router, prefix=prefix)
-    app.include_router(awareness_api.router, prefix=prefix)
-    app.include_router(user_hub.router, prefix=prefix)
-    app.include_router(mcp_api.router, prefix=prefix)
-    app.include_router(system_maintenance.router, prefix=prefix)
-    app.include_router(notifications.router, prefix=prefix)
-    app.include_router(personalization.router, prefix=prefix)
-    app.include_router(safety_api.router, prefix=prefix)
-    app.include_router(life_os.router, prefix=prefix)
-    app.include_router(personal.router)
-    app.include_router(research.router)
+    app.include_router(voice.router, prefix=prefix)
+    app.include_router(chat.router, prefix=prefix, dependencies=protected)
+    app.include_router(identity.router, prefix=prefix, dependencies=protected)
+    app.include_router(identity.wake_router, prefix=prefix, dependencies=protected)
+    app.include_router(laptop.router, prefix=prefix, dependencies=protected)
+    app.include_router(vision.router, prefix=prefix, dependencies=protected)
+    app.include_router(documents.router, prefix=prefix, dependencies=protected)
+    app.include_router(creative.router, prefix=prefix, dependencies=protected)
+    app.include_router(browser.router, prefix=prefix, dependencies=protected)
+    app.include_router(automation.router, prefix=prefix, dependencies=protected)
+    app.include_router(memory.router, prefix=prefix, dependencies=protected)
+    app.include_router(devices.router, prefix=prefix, dependencies=protected)
+    app.include_router(android.router, prefix=prefix, dependencies=protected)
+    app.include_router(tasks.router, prefix=prefix, dependencies=protected)
+    app.include_router(permissions_api.router, prefix=prefix, dependencies=protected)
+    app.include_router(accessibility_api.router, prefix=prefix, dependencies=protected)
+    app.include_router(computer_use.router, prefix=prefix, dependencies=protected)
+    app.include_router(awareness_api.router, prefix=prefix, dependencies=protected)
+    app.include_router(user_hub.router, prefix=prefix, dependencies=protected)
+    app.include_router(mcp_api.router, prefix=prefix, dependencies=protected)
+    app.include_router(system_maintenance.router, prefix=prefix, dependencies=protected)
+    app.include_router(notifications.router, prefix=prefix, dependencies=protected)
+    app.include_router(personalization.router, prefix=prefix, dependencies=protected)
+    app.include_router(proactive.router, prefix=prefix, dependencies=protected)
+    app.include_router(safety_api.router, prefix=prefix, dependencies=protected)
+    app.include_router(settings_api.router, prefix=prefix, dependencies=protected)
+    app.include_router(life_os.router, prefix=prefix, dependencies=protected)
+    app.include_router(personal.router, dependencies=protected)
+    app.include_router(research.router, dependencies=protected)
 
     # Root redirect to docs
     @app.get("/", include_in_schema=False)

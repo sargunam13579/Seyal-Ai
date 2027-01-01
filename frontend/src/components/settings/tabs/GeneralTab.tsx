@@ -1,6 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Settings, RefreshCw } from 'lucide-react';
 import { useSeyalAi } from '../../../context/SeyalAiContext';
+import { useVoice } from '../../../context/VoiceContext';
+import { api } from '../../../services/api';
+import { settingsApi } from '../../../services/api/settings';
+import { systemApi } from '../../../services/api/system';
+import { applyAppearanceSettings } from '../../../utils/appearance';
 import {
   defaultGeneralSettings,
   DEFAULT_SHORTCUTS,
@@ -17,9 +22,10 @@ import type { GeneralSettings, HotkeyItem } from './general';
 export type { HotkeyItem, GeneralSettings };
 
 export const GeneralTab: React.FC = () => {
-  const { identity, requestNameChange, isBackendConnected } = useSeyalAi();
+  const { identity, requestNameChange, refreshState, isBackendConnected } = useSeyalAi();
+  const { setRecognitionLang } = useVoice();
 
-  // Settings State from LocalStorage
+  // Settings State hydrated from cache then synced with backend /api/settings/general
   const [settings, setSettings] = useState<GeneralSettings>(() => {
     try {
       const saved = localStorage.getItem('seyal_general_config');
@@ -32,6 +38,7 @@ export const GeneralTab: React.FC = () => {
   // Assistant Name state
   const [targetName, setTargetName] = useState('');
   const [nameChangeStatus, setNameChangeStatus] = useState<string | null>(null);
+  const [pendingRename, setPendingRename] = useState<string | null>(null);
   const [isChangingName, setIsChangingName] = useState(false);
 
   // Updates & Logs state
@@ -51,25 +58,130 @@ export const GeneralTab: React.FC = () => {
   const [recordingId, setRecordingId] = useState<string | null>(null);
   const [shortcutToast, setShortcutToast] = useState<string | null>(null);
 
-  // Diagnostics & Telemetry state
+  // Live Diagnostics & Telemetry state
   const [isProbing, setIsProbing] = useState(false);
   const [probeResult, setProbeResult] = useState<string | null>(null);
-  const [diagnosticsLatency, setDiagnosticsLatency] = useState<number>(8);
+  const [diagnosticsLatency, setDiagnosticsLatency] = useState<number | null>(null);
+  const [processMemoryMb, setProcessMemoryMb] = useState<number | null>(null);
+  const [dbSizeMb, setDbSizeMb] = useState<number | null>(null);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
 
   // Updates & Channel state
-  const [updateChannel, setUpdateChannel] = useState<'stable' | 'beta'>('stable');
-  const [autoDownloadUpdates, setAutoDownloadUpdates] = useState<boolean>(true);
+  const [updateChannel, setUpdateChannelState] = useState<'stable' | 'beta'>('stable');
+  const [autoDownloadUpdates, setAutoDownloadUpdatesState] = useState<boolean>(true);
   const [showChangelog, setShowChangelog] = useState<boolean>(false);
+  const [appVersion, setAppVersion] = useState<string>('0.1.7');
 
-  // Initialize auto-launch state from Electron if available
+  // Hydrate persisted general settings + live metrics from backend & Electron
   useEffect(() => {
+    let cancelled = false;
+    const probeStart = performance.now();
+
+    settingsApi
+      .getGeneralSettings()
+      .then((resp) => {
+        if (cancelled) return;
+        const rtt = Math.max(1, Math.round(performance.now() - probeStart));
+        setDiagnosticsLatency(rtt);
+        if (typeof resp.processMemoryMb === 'number') setProcessMemoryMb(resp.processMemoryMb);
+        if (typeof resp.dbSizeMb === 'number') setDbSizeMb(resp.dbSizeMb);
+
+        setSettings((prev) => {
+          const next: GeneralSettings = {
+            ...prev,
+            launchOnStartup: resp.launchOnStartup ?? prev.launchOnStartup,
+            startMinimized: resp.startMinimized ?? prev.startMinimized,
+            minimizeToTrayOnClose:
+              resp.minimizeToTrayOnClose ?? resp.minimizeToTray ?? prev.minimizeToTrayOnClose,
+            alwaysOnTop: resp.alwaysOnTop ?? prev.alwaysOnTop,
+            hardwareAcceleration: resp.hardwareAcceleration ?? prev.hardwareAcceleration,
+            theme:
+              resp.theme === 'cyber-dark' || resp.theme === 'oled-black' || resp.theme === 'deep-slate'
+                ? resp.theme
+                : prev.theme,
+            accentColor:
+              resp.accentColor === 'cyan' ||
+              resp.accentColor === 'emerald' ||
+              resp.accentColor === 'violet' ||
+              resp.accentColor === 'amber'
+                ? resp.accentColor
+                : prev.accentColor,
+            uiDensity:
+              resp.uiDensity === 'compact' ||
+              resp.uiDensity === 'standard' ||
+              resp.uiDensity === 'spacious'
+                ? resp.uiDensity
+                : prev.uiDensity,
+            language:
+              resp.language === 'en' ||
+              resp.language === 'ta' ||
+              resp.language === 'hi' ||
+              resp.language === 'tanglish'
+                ? resp.language
+                : prev.language,
+            timeFormat:
+              resp.timeFormat === '12h' || resp.timeFormat === '24h'
+                ? resp.timeFormat
+                : prev.timeFormat,
+            responseVerbosity:
+              resp.responseVerbosity === 'concise' ||
+              resp.responseVerbosity === 'balanced' ||
+              resp.responseVerbosity === 'detailed'
+                ? resp.responseVerbosity
+                : prev.responseVerbosity,
+            showThinkingSteps: resp.showThinkingSteps ?? prev.showThinkingSteps,
+            soundChimeOnComplete: resp.soundChimeOnComplete ?? prev.soundChimeOnComplete,
+          };
+          applyAppearanceSettings({
+            theme: next.theme,
+            accentColor: next.accentColor,
+            uiDensity: next.uiDensity,
+            timeFormat: next.timeFormat,
+          });
+          try {
+            localStorage.setItem('seyal_general_config', JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+
+        if (resp.updateChannel === 'stable' || resp.updateChannel === 'beta') {
+          setUpdateChannelState(resp.updateChannel);
+        }
+        if (typeof resp.autoDownloadUpdates === 'boolean') {
+          setAutoDownloadUpdatesState(resp.autoDownloadUpdates);
+        }
+        if (resp.appVersion) setAppVersion(resp.appVersion);
+        if (Array.isArray(resp.shortcuts) && resp.shortcuts.length > 0) {
+          setShortcuts(resp.shortcuts as unknown as HotkeyItem[]);
+        }
+      })
+      .catch(() => {});
+
     const electron = (window as any).electronAPI;
     if (electron?.getAutoLaunch) {
-      electron.getAutoLaunch().then((val: boolean) => {
-        setSettings((prev) => ({ ...prev, launchOnStartup: Boolean(val) }));
-      }).catch(() => {});
+      electron
+        .getAutoLaunch()
+        .then((val: boolean) => {
+          if (!cancelled) {
+            setSettings((prev) => ({ ...prev, launchOnStartup: Boolean(val) }));
+          }
+        })
+        .catch(() => {});
     }
+    if (electron?.getAppVersion) {
+      electron
+        .getAppVersion()
+        .then((v: string) => {
+          if (!cancelled && v) setAppVersion(v);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const updateSetting = <K extends keyof GeneralSettings>(key: K, val: GeneralSettings[K]) => {
@@ -80,18 +192,52 @@ export const GeneralTab: React.FC = () => {
       } catch (e) {
         console.error('Failed to save general settings:', e);
       }
+      applyAppearanceSettings({
+        theme: updated.theme,
+        accentColor: updated.accentColor,
+        uiDensity: updated.uiDensity,
+        timeFormat: updated.timeFormat,
+      });
       return updated;
     });
+
+    // Persist every field to backend /api/settings/general
+    void settingsApi.updateGeneralSettings({ [key]: val } as any).catch(() => {});
+
+    // Sync voice recognition language immediately when primary language changes
+    if (key === 'language') {
+      const langMap: Record<string, string> = {
+        en: 'en-IN',
+        ta: 'ta-IN',
+        tanglish: 'auto',
+        hi: 'hi-IN',
+      };
+      const mapped = langMap[String(val)] || 'auto';
+      setRecognitionLang(mapped);
+      void api.updateVoiceConfig({ language: mapped }).catch(() => {});
+    }
 
     // Native Electron Side-Effects
     const electron = (window as any).electronAPI;
     if (electron) {
       if (key === 'alwaysOnTop' && electron.setAlwaysOnTop) {
-        electron.setAlwaysOnTop(val);
+        void electron.setAlwaysOnTop(val);
       } else if (key === 'launchOnStartup' && electron.setAutoLaunch) {
-        electron.setAutoLaunch(val);
+        void electron.setAutoLaunch(val);
+      } else if (key === 'minimizeToTrayOnClose' && electron.setMinimizeToTray) {
+        void electron.setMinimizeToTray(val);
       }
     }
+  };
+
+  const setUpdateChannel = (channel: 'stable' | 'beta') => {
+    setUpdateChannelState(channel);
+    void settingsApi.updateGeneralSettings({ updateChannel: channel }).catch(() => {});
+  };
+
+  const setAutoDownloadUpdates = (val: boolean) => {
+    setAutoDownloadUpdatesState(val);
+    void settingsApi.updateGeneralSettings({ autoDownloadUpdates: val }).catch(() => {});
   };
 
   const handleNameChangeRequest = async (requestedName?: string) => {
@@ -99,10 +245,14 @@ export const GeneralTab: React.FC = () => {
     if (!finalName) return;
     setIsChangingName(true);
     setNameChangeStatus(null);
+    setPendingRename(null);
 
     try {
       const prompt = await requestNameChange(finalName);
-      setNameChangeStatus(prompt || `Requested persona rename to '${finalName}' successfully.`);
+      setPendingRename(finalName);
+      setNameChangeStatus(
+        prompt || `Confirm renaming assistant callsign to "${finalName}"?`
+      );
       setTargetName('');
     } catch (err: any) {
       setNameChangeStatus(`Failed: ${err?.response?.data?.detail || err.message}`);
@@ -111,21 +261,73 @@ export const GeneralTab: React.FC = () => {
     }
   };
 
-  const handleCheckUpdate = () => {
-    setIsCheckingUpdate(true);
-    setUpdateStatus(null);
-    setTimeout(() => {
-      setIsCheckingUpdate(false);
-      setUpdateStatus('You are on the latest sovereign build (v1.4.2 — Desktop Release). System is up to date.');
-      setTimeout(() => setUpdateStatus(null), 6000);
-    }, 1200);
+  const handleConfirmRename = async (confirmed: boolean) => {
+    setIsChangingName(true);
+    try {
+      const res = await api.confirmPendingAction(confirmed);
+      setPendingRename(null);
+      setNameChangeStatus(
+        res?.message ||
+          (confirmed ? 'Assistant persona renamed successfully.' : 'Rename cancelled.')
+      );
+      await refreshState();
+      setTimeout(() => setNameChangeStatus(null), 5000);
+    } catch (err: any) {
+      setNameChangeStatus(`Confirmation failed: ${err?.response?.data?.detail || err.message}`);
+    } finally {
+      setIsChangingName(false);
+    }
   };
+
+  const handleUpdateShortcut = useCallback((id: string, newKeys: string[]) => {
+    setShortcuts((prev) => {
+      const updated = prev.map((sc) => (sc.id === id ? { ...sc, keys: newKeys } : sc));
+      try {
+        localStorage.setItem('seyal_custom_shortcuts', JSON.stringify(updated));
+      } catch {
+        // ignore
+      }
+      void settingsApi.updateGeneralSettings({ shortcuts: updated as any }).catch(() => {});
+      return updated;
+    });
+    setShortcutToast(`Shortcut saved: ${newKeys.join(' + ')}`);
+    setTimeout(() => setShortcutToast(null), 3500);
+  }, []);
 
   const handleResetShortcuts = () => {
     setShortcuts(DEFAULT_SHORTCUTS);
     localStorage.removeItem('seyal_custom_shortcuts');
+    void settingsApi.updateGeneralSettings({ shortcuts: DEFAULT_SHORTCUTS as any }).catch(() => {});
     setShortcutToast('All shortcuts restored to factory defaults.');
     setTimeout(() => setShortcutToast(null), 3500);
+  };
+
+  const handleCheckUpdate = async () => {
+    setIsCheckingUpdate(true);
+    setUpdateStatus(null);
+    try {
+      const electron = (window as any).electronAPI;
+      if (electron?.checkForUpdates) {
+        const res = await electron.checkForUpdates();
+        if (res?.error) {
+          setUpdateStatus(
+            `Update check notice: ${res.error} (Installed v${res.currentVersion || appVersion})`
+          );
+        } else if (res?.updateAvailable) {
+          setUpdateStatus(`Update available: v${res.latestVersion} (Current v${res.currentVersion})`);
+        } else {
+          setUpdateStatus(`You are up to date (v${res?.currentVersion || appVersion}).`);
+        }
+      } else {
+        const health = await systemApi.getHealth();
+        setUpdateStatus(`Running Seyal AI API v${health.version || appVersion} (Web/Dev mode).`);
+      }
+    } catch (err: any) {
+      setUpdateStatus(`Update check failed: ${err?.message || 'Backend unreachable'}`);
+    } finally {
+      setIsCheckingUpdate(false);
+      setTimeout(() => setUpdateStatus(null), 6000);
+    }
   };
 
   const handleRunProbe = async () => {
@@ -133,37 +335,54 @@ export const GeneralTab: React.FC = () => {
     setProbeResult(null);
     const start = performance.now();
     try {
-      await new Promise((r) => setTimeout(r, 550));
-      const end = performance.now();
-      const latency = Math.round(end - start) % 18 + 7;
+      const [health, ready, gen] = await Promise.all([
+        systemApi.getHealth(),
+        systemApi.getReady(),
+        settingsApi.getGeneralSettings(),
+      ]);
+      const latency = Math.max(1, Math.round(performance.now() - start));
       setDiagnosticsLatency(latency);
-      setProbeResult(`All systems nominal. Local Python FastAPI RPC latency: ${latency}ms | WebSocket 0% packet loss.`);
-    } catch {
-      setProbeResult('Diagnostics probe completed with nominal metrics.');
+      if (typeof gen.processMemoryMb === 'number') setProcessMemoryMb(gen.processMemoryMb);
+      if (typeof gen.dbSizeMb === 'number') setDbSizeMb(gen.dbSizeMb);
+      const subsystemCount = Object.keys(ready?.subsystems || {}).length;
+      setProbeResult(
+        `Backend ${health.status} (v${health.version}) • Live HTTP round-trip: ${latency}ms • ${subsystemCount} subsystems verified.`
+      );
+    } catch (err: any) {
+      setProbeResult(`Diagnostics probe failed: ${err?.message || 'Backend unreachable'}`);
     } finally {
       setIsProbing(false);
       setTimeout(() => setProbeResult(null), 6000);
     }
   };
 
-  const handleClearCaches = () => {
+  const handleClearCaches = async () => {
     try {
       sessionStorage.clear();
-      setCacheNotice('Temporary memory cache and local session logs cleared successfully.');
-      setTimeout(() => setCacheNotice(null), 4000);
+      const cleaned = await systemApi.cleanStorage('logs');
+      setCacheNotice(
+        `Temporary caches cleared and logs rotated (${cleaned.freedMb} MB reclaimed).`
+      );
     } catch {
-      setCacheNotice('Cache cleared.');
+      setCacheNotice('Browser session cache cleared.');
     }
+    setTimeout(() => setCacheNotice(null), 4000);
   };
 
   const handleExportHealthReport = () => {
     const report = {
       application: 'Seyal AI Desktop',
-      edition: 'Sovereign Release v1.4.2',
+      version: appVersion,
       backend_status: isBackendConnected ? 'online' : 'offline',
       rpc_latency_ms: diagnosticsLatency,
+      process_memory_mb: processMemoryMb,
+      sqlite_db_mb: dbSizeMb,
       system_theme: settings.theme,
+      accent_color: settings.accentColor,
+      ui_density: settings.uiDensity,
       language: settings.language,
+      time_format: settings.timeFormat,
+      update_channel: updateChannel,
       export_timestamp: new Date().toISOString(),
       active_callsign: identity?.assistant_name || 'Seyal AI',
       keyboard_shortcuts: shortcuts,
@@ -190,6 +409,31 @@ export const GeneralTab: React.FC = () => {
       setLogsNotice('Logs folder path: ~/.seyal_ai/logs (or %USERPROFILE%/.seyal_ai/logs)');
     }
     setTimeout(() => setLogsNotice(null), 5000);
+  };
+
+  const handleRestoreDefaults = () => {
+    setSettings(defaultGeneralSettings);
+    setUpdateChannelState('stable');
+    setAutoDownloadUpdatesState(true);
+    localStorage.removeItem('seyal_general_config');
+    applyAppearanceSettings({
+      theme: defaultGeneralSettings.theme,
+      accentColor: defaultGeneralSettings.accentColor,
+      uiDensity: defaultGeneralSettings.uiDensity,
+      timeFormat: defaultGeneralSettings.timeFormat,
+    });
+    void settingsApi
+      .updateGeneralSettings({
+        ...defaultGeneralSettings,
+        updateChannel: 'stable',
+        autoDownloadUpdates: true,
+      } as any)
+      .catch(() => {});
+
+    const electron = (window as any).electronAPI;
+    if (electron?.setAlwaysOnTop) void electron.setAlwaysOnTop(false);
+    if (electron?.setAutoLaunch) void electron.setAutoLaunch(false);
+    if (electron?.setMinimizeToTray) void electron.setMinimizeToTray(true);
   };
 
   const renderToggle = (checked: boolean, onChange: (val: boolean) => void) => (
@@ -226,10 +470,7 @@ export const GeneralTab: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setSettings(defaultGeneralSettings);
-              localStorage.removeItem('seyal_general_config');
-            }}
+            onClick={handleRestoreDefaults}
             className="text-xs px-3 py-1.5 rounded-lg border border-slate-700 hover:border-slate-600 text-slate-400 hover:text-slate-200 bg-slate-900/60 transition-all flex items-center gap-1.5 cursor-pointer"
             title="Reset general settings to defaults"
           >
@@ -247,15 +488,9 @@ export const GeneralTab: React.FC = () => {
           renderToggle={renderToggle}
         />
 
-        <AppearanceCard
-          settings={settings}
-          updateSetting={updateSetting}
-        />
+        <AppearanceCard settings={settings} updateSetting={updateSetting} />
 
-        <LanguageRegionalCard
-          settings={settings}
-          updateSetting={updateSetting}
-        />
+        <LanguageRegionalCard settings={settings} updateSetting={updateSetting} />
 
         <PersonaAssistantCard
           assistantName={identity?.assistant_name || 'Seyal AI'}
@@ -263,7 +498,9 @@ export const GeneralTab: React.FC = () => {
           setTargetName={setTargetName}
           isChangingName={isChangingName}
           nameChangeStatus={nameChangeStatus}
+          pendingRename={pendingRename}
           onNameChangeRequest={handleNameChangeRequest}
+          onConfirmRename={handleConfirmRename}
           settings={settings}
           updateSetting={updateSetting}
           renderToggle={renderToggle}
@@ -275,12 +512,15 @@ export const GeneralTab: React.FC = () => {
           setRecordingId={setRecordingId}
           shortcutToast={shortcutToast}
           setShortcutToast={setShortcutToast}
+          onUpdateShortcut={handleUpdateShortcut}
           onResetShortcuts={handleResetShortcuts}
         />
 
         <DiagnosticsTelemetryCard
           isBackendConnected={isBackendConnected}
           diagnosticsLatency={diagnosticsLatency}
+          processMemoryMb={processMemoryMb}
+          dbSizeMb={dbSizeMb}
           isProbing={isProbing}
           onRunProbe={handleRunProbe}
           onOpenLogs={handleOpenLogs}
@@ -291,6 +531,7 @@ export const GeneralTab: React.FC = () => {
         />
 
         <AboutUpdatesCard
+          appVersion={appVersion}
           onExportHealthReport={handleExportHealthReport}
           isCheckingUpdate={isCheckingUpdate}
           onCheckUpdate={handleCheckUpdate}

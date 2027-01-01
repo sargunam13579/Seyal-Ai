@@ -28,6 +28,7 @@ from seyal_ai.tools.browser.web_tools.navigation import (
     WebSearchBrowserTool,
     _default_browser_ctrl,
 )
+from seyal_ai.tools.browser.web_tools.research_tool import DeepWebResearchTool
 
 if TYPE_CHECKING:
     from seyal_ai.browser.controller import BrowserController
@@ -48,11 +49,13 @@ def get_browser_tools(controller: BrowserController | None = None) -> list[BaseT
         ManageWebTabsTool(controller=ctrl),
         DownloadWebFileTool(controller=ctrl),
         FillWebFormTool(controller=ctrl),
+        DeepWebResearchTool(),
     ]
 
 
 __all__ = [
     "ClickWebElementTool",
+    "DeepWebResearchTool",
     "DownloadWebFileTool",
     "FillWebFormTool",
     "ManageWebTabsTool",

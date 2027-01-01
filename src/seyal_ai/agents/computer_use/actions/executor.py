@@ -9,6 +9,9 @@ import asyncio
 import time
 from typing import Any
 
+from seyal_ai.agents.computer_use.control_config import (
+    get_active_computer_control_config,
+)
 from seyal_ai.agents.computer_use.protocol import ActionType, ComputerAction
 from seyal_ai.utils.logging import get_logger
 
@@ -49,14 +52,83 @@ log = get_logger("agents.computer_use.actions.executor")
 class ComputerActionExecutor:
     """Executes atomic computer actions on Windows OS with safety boundaries."""
 
-    def __init__(self, smooth_mouse: bool = False) -> None:
+    def __init__(
+        self,
+        smooth_mouse: bool = False,
+        control_config: dict[str, Any] | None = None,
+    ) -> None:
         self._smooth_mouse = smooth_mouse
+        self._control_config: dict[str, Any] = dict(control_config) if control_config else get_active_computer_control_config()
+        self._last_ai_cursor_pos: tuple[int, int] | None = None
         self._screen_min_x = 0
         self._screen_min_y = 0
         self._screen_width = 1920
         self._screen_height = 1080
         enable_windows_dpi_awareness()
         self._refresh_screen_geometry()
+
+    @property
+    def control_config(self) -> dict[str, Any]:
+        return dict(self._control_config)
+
+    def apply_control_config(self, config: dict[str, Any]) -> None:
+        """Apply live computer-control settings (cursor speed, keystroke delay, takeover guard)."""
+        self._control_config.update(config)
+        speed = str(self._control_config.get("cursorGlideSpeed", "natural")).lower()
+        self._smooth_mouse = speed != "instant"
+
+    def _effective_control_config(self) -> dict[str, Any]:
+        live = get_active_computer_control_config()
+        merged = {**live, **self._control_config}
+        # Always pick up latest updates pushed through settings API
+        merged.update(live)
+        return merged
+
+    def reset_takeover_tracker(self) -> None:
+        """Clear tracked cursor position at the start of a new autonomous task."""
+        self._last_ai_cursor_pos = None
+
+    def _get_physical_cursor_pos(self) -> tuple[int, int] | None:
+        try:
+            import ctypes
+            import platform
+
+            if platform.system() == "Windows":
+                from ctypes import wintypes
+
+                pt = wintypes.POINT()
+                if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+                    return (int(pt.x), int(pt.y))
+        except Exception:
+            pass
+        try:
+            import pyautogui
+
+            pos = pyautogui.position()
+            return (int(pos.x), int(pos.y))
+        except Exception:
+            return None
+
+    def check_user_mouse_takeover(self, threshold_px: int = 80) -> bool:
+        """Return True if the physical mouse moved significantly since the last AI cursor move."""
+        cfg = self._effective_control_config()
+        if not cfg.get("autoPauseOnUserMouseMove", True):
+            return False
+        if self._last_ai_cursor_pos is None:
+            return False
+        current = self._get_physical_cursor_pos()
+        if current is None:
+            return False
+        dx = abs(current[0] - self._last_ai_cursor_pos[0])
+        dy = abs(current[1] - self._last_ai_cursor_pos[1])
+        if (dx * dx + dy * dy) >= (threshold_px * threshold_px):
+            log.warning(
+                "Physical mouse takeover detected: AI placed cursor at %s, now at %s",
+                self._last_ai_cursor_pos,
+                current,
+            )
+            return True
+        return False
 
     def _refresh_screen_geometry(self) -> None:
         """Update cached screen dimensions, supporting virtual desktop bounds on Windows."""
@@ -164,7 +236,22 @@ class ComputerActionExecutor:
 
             elapsed = time.perf_counter() - start_time
             res["elapsed_seconds"] = round(elapsed, 3)
-            res["success"] = True
+            res.setdefault("success", True)
+
+            # Record last AI cursor position after successful pointer movement for takeover detection
+            if res.get("success") and action.action_type in (
+                ActionType.CLICK,
+                ActionType.DOUBLE_CLICK,
+                ActionType.RIGHT_CLICK,
+                ActionType.MIDDLE_CLICK,
+                ActionType.MOUSE_MOVE,
+                ActionType.MOUSE_DRAG,
+            ):
+                if "x" in res and "y" in res:
+                    self._last_ai_cursor_pos = (int(res["x"]), int(res["y"]))
+                elif "to" in res and isinstance(res["to"], tuple) and len(res["to"]) == 2:
+                    self._last_ai_cursor_pos = (int(res["to"][0]), int(res["to"][1]))
+
             return res
 
         except Exception as err:
@@ -179,28 +266,35 @@ class ComputerActionExecutor:
 
     # Backward-compatible convenience delegates
     async def _click(self, action: ComputerAction) -> dict[str, Any]:
-        return await execute_click(action, self._clamp_coordinates, self._smooth_mouse)
+        speed = str(self._effective_control_config().get("cursorGlideSpeed", "natural"))
+        return await execute_click(action, self._clamp_coordinates, self._smooth_mouse, cursor_glide_speed=speed)
 
     async def _double_click(self, action: ComputerAction) -> dict[str, Any]:
-        return await execute_double_click(action, self._clamp_coordinates)
+        speed = str(self._effective_control_config().get("cursorGlideSpeed", "natural"))
+        return await execute_double_click(action, self._clamp_coordinates, cursor_glide_speed=speed)
 
     async def _right_click(self, action: ComputerAction) -> dict[str, Any]:
-        return await execute_right_click(action, self._clamp_coordinates)
+        speed = str(self._effective_control_config().get("cursorGlideSpeed", "natural"))
+        return await execute_right_click(action, self._clamp_coordinates, cursor_glide_speed=speed)
 
     async def _middle_click(self, action: ComputerAction) -> dict[str, Any]:
-        return await execute_middle_click(action, self._clamp_coordinates)
+        speed = str(self._effective_control_config().get("cursorGlideSpeed", "natural"))
+        return await execute_middle_click(action, self._clamp_coordinates, cursor_glide_speed=speed)
 
     async def _mouse_move(self, action: ComputerAction) -> dict[str, Any]:
-        return await execute_mouse_move(action, self._clamp_coordinates, self._smooth_mouse)
+        speed = str(self._effective_control_config().get("cursorGlideSpeed", "natural"))
+        return await execute_mouse_move(action, self._clamp_coordinates, self._smooth_mouse, cursor_glide_speed=speed)
 
     async def _mouse_drag(self, action: ComputerAction) -> dict[str, Any]:
-        return await execute_mouse_drag(action, self._clamp_coordinates)
+        speed = str(self._effective_control_config().get("cursorGlideSpeed", "natural"))
+        return await execute_mouse_drag(action, self._clamp_coordinates, cursor_glide_speed=speed)
 
     async def _mouse_scroll(self, action: ComputerAction) -> dict[str, Any]:
         return await execute_mouse_scroll(action, self._clamp_coordinates)
 
     async def _type_text(self, action: ComputerAction) -> dict[str, Any]:
-        return await execute_type_text(action)
+        delay_ms = int(self._effective_control_config().get("keystrokeDelayMs", 35))
+        return await execute_type_text(action, keystroke_delay_ms=delay_ms)
 
     async def _key_press(self, action: ComputerAction) -> dict[str, Any]:
         return await execute_key_press(action)

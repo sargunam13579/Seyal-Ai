@@ -1,28 +1,25 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Mic, MicOff, Square, Loader2 } from 'lucide-react';
 import { useSeyalAi } from '../../context/SeyalAiContext';
-import { useVoice } from '../../context/VoiceContext';
-import { UserMessageBubble } from './components/UserMessageBubble';
-import { AssistantMessageBubble } from './components/AssistantMessageBubble';
-import { LiveInterimVoiceBubble } from './components/LiveInterimVoiceBubble';
+import { useVoice, type VoiceStateType } from '../../context/VoiceContext';
+import { SoundWaveVisualizer } from '../../components/common/SoundWaveVisualizer';
 import { PillTextInputBar } from './components/PillTextInputBar';
 import { useAgentExecution } from './hooks/useAgentExecution';
+import { api } from '../../services/api';
 export type { StepItem } from './types';
 export { formatMessageTime, computerUsePresets } from './types';
 
 export const ConvoComputerUseAgentView: React.FC = () => {
   const {
-    computerUseMessages,
     setComputerUseMessages,
     computerUseConversationId,
     setComputerUseConversationId,
     addActivity,
     identity,
     setActiveConversationId,
-    refreshConversations,
     isHeroLogoOpen,
     isTextInputPopupOpen,
     setIsTextInputPopupOpen,
-    userProfileAvatar,
     isTaskExecuting,
     setIsTaskExecuting,
     agentStatus,
@@ -32,66 +29,28 @@ export const ConvoComputerUseAgentView: React.FC = () => {
   } = useSeyalAi();
 
   const {
-    getNextTurnId,
     stopSpeaking,
-    speakAssistantResponse,
+    speakText,
+    voiceState = 'idle',
+    isMuted = false,
   } = useVoice();
 
   const [inputMessage, setInputMessage] = useState('');
   const [showAddMenu, setShowAddMenu] = useState(false);
-  const [speakingMsgIdx, setSpeakingMsgIdx] = useState<number | null>(null);
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
-  const [expandedTraceIdx, setExpandedTraceIdx] = useState<number | null>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
   const plusButtonRef = useRef<HTMLButtonElement | null>(null);
   const textInputRef = useRef<HTMLInputElement>(null);
   const isUserScrolledUpRef = useRef<boolean>(false);
-  const isMountedRef = useRef<boolean>(true);
-  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-      if (copyTimeoutRef.current) {
-        clearTimeout(copyTimeoutRef.current);
-      }
-    };
-  }, []);
-
-  // Track manual user scrolling: if user scrolled up more than 160px from bottom, respect reading position
-  const handleScroll = useCallback(() => {
-    if (!scrollContainerRef.current) return;
-    const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef.current;
-    isUserScrolledUpRef.current = scrollHeight - scrollTop - clientHeight > 160;
-  }, []);
-
-  // Smoothly or instantly scroll chat view to the bottom
-  const scrollToBottom = useCallback((force = false, smooth = false) => {
-    if (!force && isUserScrolledUpRef.current) return;
-    if (scrollContainerRef.current) {
-      if (smooth) {
-        scrollContainerRef.current.scrollTo({
-          top: scrollContainerRef.current.scrollHeight,
-          behavior: 'smooth',
-        });
-      } else {
-        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
-      }
-    } else if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
-    }
-  }, []);
+  // No chat scroll container in Pure Voice-Only HUD (no-op callback kept for execution hook)
+  const scrollToBottom = useCallback(() => {}, []);
 
   const {
     isWaiting,
     isAgentGenerating,
     isListening,
     isSpeaking,
-    interimTranscript,
     handleSend,
     handleToggleMic,
   } = useAgentExecution({
@@ -99,7 +58,6 @@ export const ConvoComputerUseAgentView: React.FC = () => {
     computerUseConversationId,
     setComputerUseConversationId,
     setActiveConversationId,
-    refreshConversations,
     addActivity,
     identity,
     isTaskExecuting,
@@ -115,7 +73,7 @@ export const ConvoComputerUseAgentView: React.FC = () => {
     isUserScrolledUpRef,
   });
 
-  // Focus text input when popup opens
+  // Focus text input when bottom-right popup opens
   useEffect(() => {
     if (isTextInputPopupOpen) {
       const timer = setTimeout(() => {
@@ -125,11 +83,20 @@ export const ConvoComputerUseAgentView: React.FC = () => {
     }
   }, [isTextInputPopupOpen]);
 
-  // Global keydown: Press '/' to focus popup, 'Esc' closes floating submenus
+  // Global keydown: '/' opens bottom-right text input popup; 'Esc' closes menu -> closes popup -> stops active speech
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShowAddMenu(false);
+        if (showAddMenu) {
+          setShowAddMenu(false);
+        } else if (isTextInputPopupOpen) {
+          setIsTextInputPopupOpen(false);
+        } else if (isSpeaking || isTaskExecuting) {
+          stopSpeaking();
+          if (isTaskExecuting) {
+            api.stopComputerUse().catch(() => {});
+          }
+        }
       } else if (e.key === '/' && !isTextInputPopupOpen) {
         const activeTag = document.activeElement?.tagName.toLowerCase();
         if (activeTag !== 'input' && activeTag !== 'textarea') {
@@ -140,25 +107,9 @@ export const ConvoComputerUseAgentView: React.FC = () => {
     };
     window.addEventListener('keydown', handleGlobalKey);
     return () => window.removeEventListener('keydown', handleGlobalKey);
-  }, [isTextInputPopupOpen, setIsTextInputPopupOpen]);
+  }, [showAddMenu, isTextInputPopupOpen, setIsTextInputPopupOpen, isSpeaking, isTaskExecuting, stopSpeaking]);
 
-  const lastMessageContent = computerUseMessages[computerUseMessages.length - 1]?.content || '';
-
-  // Continuous Auto-scroll as text streams or new messages arrive
-  useEffect(() => {
-    scrollToBottom();
-  }, [
-    computerUseMessages.length,
-    lastMessageContent,
-    isWaiting,
-    isAgentGenerating,
-    isTaskExecuting,
-    liveSteps.length,
-    interimTranscript,
-    scrollToBottom,
-  ]);
-
-  // Close add menu on outside click
+  // Close preset menu on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -177,125 +128,210 @@ export const ConvoComputerUseAgentView: React.FC = () => {
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
       if (showAddMenu) {
-        e.preventDefault();
-        e.stopPropagation();
         setShowAddMenu(false);
-        return;
+      } else {
+        setIsTextInputPopupOpen(false);
       }
+      return;
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      if (inputMessage.trim()) {
+        handleSend();
+      }
     }
   };
 
-  const handlePlayTTS = (text: string, idx: number) => {
-    if (isSpeaking && speakingMsgIdx === idx) {
+  // Manual primary orb click: instant stop while speaking/executing, else toggle mic cleanly
+  const handleOrbClick = () => {
+    if (isSpeaking || isTaskExecuting) {
       stopSpeaking();
-      if (isMountedRef.current) setSpeakingMsgIdx(null);
-    } else {
-      setSpeakingMsgIdx(idx);
-      const turnId = getNextTurnId();
-      speakAssistantResponse(text, turnId, () => {
-        if (isMountedRef.current) {
-          setSpeakingMsgIdx(null);
-        }
-      });
+      if (isTaskExecuting) {
+        api.stopComputerUse().catch(() => {});
+        setIsTaskExecuting(false);
+      }
+      return;
     }
+    handleToggleMic();
   };
 
-  const handleCopyMessage = async (text: string, idx: number) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      if (!isMountedRef.current) return;
-      setCopiedIdx(idx);
-      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
-      copyTimeoutRef.current = setTimeout(() => {
-        if (isMountedRef.current) {
-          setCopiedIdx(null);
+  const isBusyThinking = isWaiting || isAgentGenerating;
+  const isSpeakingRef = useRef<boolean>(isSpeaking);
+  const isTaskExecutingRef = useRef<boolean>(isTaskExecuting);
+  const spokenAlertIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    isSpeakingRef.current = isSpeaking;
+  }, [isSpeaking]);
+
+  useEffect(() => {
+    isTaskExecutingRef.current = isTaskExecuting;
+  }, [isTaskExecuting]);
+
+  // Proactive Worker Daemon polling (15s): speaks due reminders & battery alerts aloud
+  // without adding any chat bubbles (Pure Voice-Only HUD).
+  useEffect(() => {
+    if (typeof api.getProactiveAlerts !== 'function') return;
+    let cancelled = false;
+
+    const pollAlerts = async () => {
+      if (cancelled || isSpeakingRef.current || isTaskExecutingRef.current) return;
+      try {
+        const res = await api.getProactiveAlerts(false);
+        const alerts = Array.isArray(res?.alerts) ? res.alerts : [];
+        const fresh = alerts.filter(
+          (a) => a && a.id && !spokenAlertIdsRef.current.has(a.id)
+        );
+        if (fresh.length === 0) return;
+
+        const alert = fresh[0];
+        spokenAlertIdsRef.current.add(alert.id);
+        addActivity?.({
+          type: 'system',
+          title: alert.title || 'Proactive Alert',
+          detail: alert.message,
+          status: 'info',
+        });
+
+        if (typeof speakText === 'function' && alert.message) {
+          speakText(alert.message).catch(() => {});
         }
-      }, 2000);
-    } catch {
-      // Fallback
-    }
-  };
+        if (typeof api.ackProactiveAlerts === 'function') {
+          api.ackProactiveAlerts([alert.id]).catch(() => {});
+        }
+      } catch {
+        // Silent retry on next 15s tick when backend is busy or offline
+      }
+    };
+
+    const timer = setInterval(pollAlerts, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [addActivity, speakText]);
+  const effectiveVoiceState: VoiceStateType = isSpeaking
+    ? 'speaking'
+    : isBusyThinking
+    ? 'processing'
+    : isListening
+    ? 'listening'
+    : voiceState;
+
+  const statusLabel = isSpeaking
+    ? 'Speaking — Click orb or Esc to stop'
+    : isTaskExecuting
+    ? 'Running desktop task — Click orb to stop'
+    : isBusyThinking
+    ? 'Thinking...'
+    : isListening
+    ? 'Listening...'
+    : isMuted
+    ? 'Mic muted — Click orb to speak'
+    : 'Ready — Click orb or press Ctrl+Space';
+
+  const statusColorClass = isSpeaking
+    ? 'text-emerald-300'
+    : isBusyThinking || isTaskExecuting
+    ? 'text-purple-300'
+    : isListening
+    ? 'text-cyan-300'
+    : isMuted
+    ? 'text-rose-300/90'
+    : 'text-slate-300';
+
+  const orbRingClass = isSpeaking
+    ? 'border-emerald-400/70 bg-emerald-500/15 shadow-[0_0_55px_rgba(16,185,129,0.35)] hover:bg-emerald-500/25'
+    : isBusyThinking || isTaskExecuting
+    ? 'border-purple-400/70 bg-purple-500/15 shadow-[0_0_55px_rgba(168,85,247,0.32)] hover:bg-purple-500/25'
+    : isListening
+    ? 'border-cyan-400/80 bg-cyan-500/15 shadow-[0_0_60px_rgba(0,240,255,0.38)] hover:bg-cyan-500/25'
+    : isMuted
+    ? 'border-rose-500/50 bg-rose-500/10 shadow-[0_0_32px_rgba(244,63,94,0.2)] hover:bg-rose-500/20'
+    : 'border-cyan-500/45 bg-slate-900/70 shadow-[0_0_40px_rgba(0,240,255,0.2)] hover:border-cyan-400/80 hover:bg-slate-800/80';
+
+  const latestStep = isTaskExecuting && liveSteps.length > 0 ? liveSteps[liveSteps.length - 1] : null;
+  const activeStepAction = latestStep?.action || '';
 
   return (
     <div
-      className={`flex-1 flex flex-col min-h-0 relative w-full h-full transition-all duration-300 ${
+      className={`flex-1 flex flex-col min-h-0 relative w-full h-full items-center justify-center transition-all duration-300 ${
         isHeroLogoOpen ? 'blur-[2.5px]' : ''
       }`}
     >
-      {/* Upper Chatting Workspace (Banner + Messages) */}
-      <div id="convo-chat-area" className="flex-1 flex flex-col min-h-0 relative w-full overflow-hidden">
-        {/* Messages Scroll Container (w-[70%] with 15% gutters on both sides) */}
-        <div
-          ref={scrollContainerRef}
-          onScroll={handleScroll}
-          className="flex-1 overflow-y-auto px-2 pt-6 pb-4 custom-scrollbar w-full"
+      {/* Pure Voice-Only HUD (zero text conversation bubbles / zero agent text output) */}
+      <div
+        data-testid="voice-only-hud"
+        className="flex flex-col items-center justify-center gap-6 px-6 select-none"
+      >
+        <button
+          type="button"
+          data-testid="voice-dock-mic-btn"
+          onClick={handleOrbClick}
+          aria-label={
+            isSpeaking || isTaskExecuting
+              ? 'Stop active response'
+              : isListening
+              ? 'Stop listening'
+              : 'Start listening'
+          }
+          className={`relative w-36 h-36 sm:w-44 sm:h-44 rounded-full border-2 backdrop-blur-2xl flex items-center justify-center transition-all duration-300 focus:outline-none cursor-pointer active:scale-95 ${orbRingClass}`}
         >
-          <div className="w-[70%] mx-auto space-y-6">
-            {/* Message Bubbles */}
-            {computerUseMessages.map((msg, idx) => {
-              const isUser = msg.role === 'user';
-
-              if (isUser) {
-                return (
-                  <UserMessageBubble
-                    key={msg.id || `user-${idx}-${msg.timestamp || ''}`}
-                    message={msg}
-                    userProfileAvatar={userProfileAvatar}
-                  />
-                );
-              }
-
-              return (
-                <AssistantMessageBubble
-                  key={msg.id || `asst-${idx}-${msg.timestamp || ''}`}
-                  message={msg}
-                  index={idx}
-                  totalMessages={computerUseMessages.length}
-                  isWaiting={isWaiting}
-                  isAgentGenerating={isAgentGenerating}
-                  isSpeaking={isSpeaking}
-                  speakingMsgIdx={speakingMsgIdx}
-                  copiedIdx={copiedIdx}
-                  expandedTraceIdx={expandedTraceIdx}
-                  liveSteps={liveSteps}
-                  isTaskExecuting={isTaskExecuting}
-                  agentStatus={agentStatus}
-                  onCopyMessage={handleCopyMessage}
-                  onPlayTTS={handlePlayTTS}
-                  onToggleTraceExpand={(traceIdx) =>
-                    setExpandedTraceIdx(expandedTraceIdx === traceIdx ? null : traceIdx)
-                  }
-                />
-              );
-            })}
-
-            {/* Live Outgoing User Voice Bubble */}
-            <LiveInterimVoiceBubble
-              interimTranscript={interimTranscript}
-              userProfileAvatar={userProfileAvatar}
+          {(isListening || isSpeaking) && (
+            <span
+              className={`absolute inset-0 rounded-full border animate-ping opacity-25 pointer-events-none ${
+                isSpeaking ? 'border-emerald-400' : 'border-cyan-400'
+              }`}
             />
+          )}
 
-            <div className="h-24" />
-            <div ref={messagesEndRef} />
+          <div className="flex flex-col items-center justify-center gap-2">
+            {isSpeaking || isTaskExecuting ? (
+              <Square className="w-10 h-10 text-emerald-300 fill-emerald-300/30" />
+            ) : isBusyThinking ? (
+              <Loader2 className="w-10 h-10 text-purple-300 animate-spin" />
+            ) : isListening ? (
+              <Mic className="w-11 h-11 text-cyan-300 animate-pulse" />
+            ) : isMuted ? (
+              <MicOff className="w-11 h-11 text-rose-400" />
+            ) : (
+              <Mic className="w-11 h-11 text-cyan-300" />
+            )}
           </div>
-        </div>
+        </button>
+
+        {/* Live Soundwave Visualizer */}
+        <SoundWaveVisualizer state={effectiveVoiceState} barCount={16} />
+
+        {/* Single-line minimal voice state indicator */}
+        <p className={`text-sm font-tech tracking-wider uppercase transition-colors ${statusColorClass}`}>
+          {statusLabel}
+        </p>
+
+        {/* Minimal transient action badge ONLY while executing a live OS step */}
+        {isTaskExecuting && activeStepAction && (
+          <div className="px-4 py-1.5 rounded-full bg-slate-900/80 border border-purple-500/40 text-xs font-mono text-purple-200 flex items-center gap-2 animate-fadeIn">
+            <span className="w-2 h-2 rounded-full bg-purple-400 animate-pulse" />
+            <span>Action: {activeStepAction}</span>
+          </div>
+        )}
       </div>
 
-      {/* Floating Text-Input-Bar Popup */}
+      {/* Smooth Collapsible Bottom-Right Text Input Popup (Voice-Only Output) */}
       <PillTextInputBar
         isOpen={isTextInputPopupOpen}
         inputMessage={inputMessage}
         setInputMessage={setInputMessage}
-        interimTranscript={interimTranscript}
-        isListening={isListening}
         showAddMenu={showAddMenu}
         setShowAddMenu={setShowAddMenu}
-        onToggleMic={handleToggleMic}
+        onOpenTextInput={() => setIsTextInputPopupOpen(true)}
+        onCloseTextInput={() => {
+          setShowAddMenu(false);
+          setIsTextInputPopupOpen(false);
+        }}
         onSend={handleSend}
         onKeyDown={handleKeyDown}
         textInputRef={textInputRef}

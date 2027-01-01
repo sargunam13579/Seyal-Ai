@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from .engines import (
     BaseSTTProvider,
+    FasterWhisperSTTProvider,
     GeminiMultilingualSTTProvider,
     GoogleWebSTTProvider,
     StreamingWhisperSTTProvider,
@@ -29,6 +30,7 @@ __all__ = [
     "TranscriptionResult",
     "STTError",
     "BaseSTTProvider",
+    "FasterWhisperSTTProvider",
     "GeminiMultilingualSTTProvider",
     "GoogleWebSTTProvider",
     "VoskSTTProvider",

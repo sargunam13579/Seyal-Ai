@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useVoice } from '../../../context/VoiceContext';
 import { api } from '../../../services/api';
+import { triggerConfiguredNotification } from '../../../components/settings/tabs/notifications/types';
 import type { MessageItem } from '../../../types';
 import type { StepItem } from '../types';
 
@@ -9,7 +10,6 @@ interface UseAgentExecutionProps {
   computerUseConversationId: string | null;
   setComputerUseConversationId: (id: string | null) => void;
   setActiveConversationId: (id: string | null) => void;
-  refreshConversations: () => void;
   addActivity: (act: any) => void;
   identity: any;
   isTaskExecuting: boolean;
@@ -30,7 +30,6 @@ export const useAgentExecution = ({
   computerUseConversationId,
   setComputerUseConversationId,
   setActiveConversationId,
-  refreshConversations,
   addActivity,
   identity,
   isTaskExecuting,
@@ -46,9 +45,9 @@ export const useAgentExecution = ({
   const {
     isListening,
     startListening,
+    startContinuousListening,
     stopListening,
     isSpeaking,
-    isUserSpeaking,
     interimTranscript,
     speakInstant,
     speakAssistantResponse,
@@ -59,8 +58,21 @@ export const useAgentExecution = ({
     registerBargeInHandler,
     registerTranscriptHandler,
     isMuted,
+    setIsMuted,
     toggleMute,
+    autoVoiceResponse = true,
+    bargeInEnabled = true,
   } = useVoice();
+
+  const autoVoiceResponseRef = useRef<boolean>(autoVoiceResponse);
+  useEffect(() => {
+    autoVoiceResponseRef.current = autoVoiceResponse;
+  }, [autoVoiceResponse]);
+
+  const bargeInEnabledRef = useRef<boolean>(bargeInEnabled);
+  useEffect(() => {
+    bargeInEnabledRef.current = bargeInEnabled;
+  }, [bargeInEnabled]);
 
   const userName = identity?.user_name || 'User';
   const wasVoiceTriggered = useRef<boolean>(true);
@@ -125,7 +137,7 @@ export const useAgentExecution = ({
     startListening();
   }, [startListening]);
 
-  // Listen to Global Push-to-Talk Hotkey from Electron (Ctrl+Space / Alt+Space)
+  // Listen to Global Push-to-Talk Hotkey from Electron (Ctrl+Space / Alt+Space) + Web fallback
   useEffect(() => {
     if (typeof window !== 'undefined' && (window as any).electronAPI?.onVoiceListenTrigger) {
       const cleanup = (window as any).electronAPI.onVoiceListenTrigger(() => {
@@ -136,6 +148,17 @@ export const useAgentExecution = ({
         if (typeof cleanup === 'function') cleanup();
       };
     }
+
+    const handleWebPttKeydown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === 'Space') {
+        e.preventDefault();
+        triggerVoiceListen();
+      }
+    };
+    window.addEventListener('keydown', handleWebPttKeydown);
+    return () => {
+      window.removeEventListener('keydown', handleWebPttKeydown);
+    };
   }, [triggerVoiceListen]);
 
   // Poll status when executing a task or waiting for response (pauses when window is minimized)
@@ -187,81 +210,10 @@ export const useAgentExecution = ({
     };
   }, [isBusy, setAgentStatus, setIsTaskExecuting, setLiveSteps]);
 
-  // Instant context-aware welcome greeting with simultaneous word-by-word streaming
+  // Pure Voice-Only Mode: start quietly without autoplay welcome chatter so mic is clean and ready immediately
   useEffect(() => {
-    const welcomeSpoken = sessionStorage.getItem('ccua_session_welcome_spoken');
-    if (!welcomeSpoken) {
-      sessionStorage.setItem('ccua_session_welcome_spoken', 'true');
-
-      const triggerGreeting = async () => {
-        let welcomeText = '';
-        try {
-          welcomeText = await api.getWelcomeGreeting(userName || 'Friend');
-        } catch {
-          // fallback
-        }
-        if (!welcomeText) {
-          const now = new Date();
-          const hour = now.getHours();
-          const timeGreeting =
-            hour >= 5 && hour < 12
-              ? 'Good morning'
-              : hour >= 12 && hour < 17
-              ? 'Good afternoon'
-              : hour >= 17 && hour < 22
-              ? 'Good evening'
-              : 'Hey';
-          welcomeText = `${timeGreeting} ${userName || 'Friend'}! I am ready. What task would you like to run today? 😊✨`;
-        }
-
-        const welcomeMsgId = 'welcome-' + Date.now();
-
-        // 1. Initialize assistant message bubble with empty text so it streams word-by-word in sync
-        setComputerUseMessages((prev) => {
-          if (prev.length === 0) {
-            return [
-              {
-                id: welcomeMsgId,
-                role: 'assistant',
-                content: '',
-                timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                model_used: 'gemini-2.5-flash',
-              },
-            ];
-          }
-          return prev;
-        });
-
-        // 2. Speak using the unified assistant voice engine with simultaneous word-by-word streaming!
-        const welcomeTurnId = getNextTurnId();
-        speakAssistantResponse(
-          welcomeText,
-          welcomeTurnId,
-          () => {
-            setComputerUseMessages((prev) => {
-              const next = [...prev];
-              if (next.length > 0 && next[0].id === welcomeMsgId) {
-                next[0] = { ...next[0], content: welcomeText };
-              }
-              return next;
-            });
-          },
-          undefined,
-          (revealedText) => {
-            setComputerUseMessages((prev) => {
-              const next = [...prev];
-              if (next.length > 0 && next[0].id === welcomeMsgId) {
-                next[0] = { ...next[0], content: revealedText };
-              }
-              return next;
-            });
-          }
-        );
-      };
-
-      triggerGreeting();
-    }
-  }, [userName, isMuted, isSpeaking, isBusy, getNextTurnId, speakAssistantResponse, setComputerUseMessages]);
+    void userName;
+  }, [userName]);
 
   const computerUseConversationIdRef = useRef<string | null>(computerUseConversationId);
   useEffect(() => {
@@ -344,6 +296,7 @@ export const useAgentExecution = ({
         setComputerUseConversationId(null);
         computerUseConversationIdRef.current = null;
         setComputerUseMessages([]);
+        api.resetChat().catch(() => {});
       }
 
       setInputMessage('');
@@ -385,7 +338,6 @@ export const useAgentExecution = ({
       let isQueueProcessing = false;
       let spokenCommitText = '';
       let clauseBuffer = '';
-      let isFirstClauseSent = false;
       let isStreamCompleted = false;
       let finalFullNarration = '';
       let liveStreamedText = '';
@@ -398,7 +350,7 @@ export const useAgentExecution = ({
             setIsAgentGenerating(false);
             setIsWaiting(false);
           }
-        }, 25000);
+        }, 180000);
 
         const assistantMsgId = 'assistant-' + Date.now();
 
@@ -410,7 +362,7 @@ export const useAgentExecution = ({
             role: 'assistant',
             content: '',
             timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-            model_used: 'gemini-2.5-flash',
+            model_used: 'gemini-3.1-flash-lite',
           },
         ]);
 
@@ -434,7 +386,7 @@ export const useAgentExecution = ({
                   role: 'assistant',
                   content: text,
                   timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-                  model_used: 'gemini-2.5-flash',
+                  model_used: 'gemini-3.1-flash-lite',
                   steps,
                 },
               ];
@@ -518,6 +470,7 @@ export const useAgentExecution = ({
           if (isCancelled()) return;
           const clean = sentence.trim();
           if (!clean) return;
+          // Voice-Only output: always speak every reply sentence cleanly
           const audioPromise = preloadAssistantAudio(clean);
           sentenceQueue.push({ text: clean, audioPromise });
           processSentenceQueue();
@@ -535,41 +488,23 @@ export const useAgentExecution = ({
             setIsWaiting(false);
             updateAssistantBubble(liveStreamedText);
 
-            if (!isFirstClauseSent) {
-              const earlyMatch = clauseBuffer.match(/^(.*?[,;:\n.?!—]+)(\s+.*|$)/s);
-              if (earlyMatch && earlyMatch[1].trim().length >= 2) {
-                const firstPhrase = earlyMatch[1].trim();
-                clauseBuffer = earlyMatch[2] ? earlyMatch[2].trimStart() : '';
-                isFirstClauseSent = true;
-                enqueueSentence(firstPhrase);
-              } else {
-                const words = clauseBuffer.trim().split(/\s+/);
-                if (words.length >= 3) {
-                  const firstPhrase = words.slice(0, 2).join(' ');
-                  clauseBuffer = words.slice(2).join(' ');
-                  isFirstClauseSent = true;
-                  enqueueSentence(firstPhrase);
-                }
-              }
-            }
-
+            // Flush ONLY on complete sentence endings (.?!\n) or long clauses (>= 18 words)
+            // for smooth, natural, uninterrupted voice playback (zero choppy 2-word fragments)
             let match: RegExpMatchArray | null = null;
-            while ((match = clauseBuffer.match(/^(.*?[.?!;\n]+)(\s+.*|$)/s)) !== null) {
+            while ((match = clauseBuffer.match(/^(.*?[.?!\n]+)(\s+.*|$)/s)) !== null) {
               if (isCancelled()) return;
               const completeSentence = match[1].trim();
               clauseBuffer = match[2] ? match[2].trimStart() : '';
               if (completeSentence) {
-                isFirstClauseSent = true;
                 enqueueSentence(completeSentence);
               }
             }
 
-            if (clauseBuffer.trim().split(/\s+/).length >= 10) {
-              const commaMatch = clauseBuffer.match(/^(.*?[,;:\n—]+)(\s+.*|$)/s);
-              if (commaMatch && commaMatch[1].trim().split(/\s+/).length >= 3) {
+            if (clauseBuffer.trim().split(/\s+/).length >= 18) {
+              const commaMatch = clauseBuffer.match(/^(.*?[,;—]+)(\s+.*|$)/s);
+              if (commaMatch && commaMatch[1].trim().split(/\s+/).length >= 6) {
                 const clausePart = commaMatch[1].trim();
                 clauseBuffer = commaMatch[2] ? commaMatch[2].trimStart() : '';
-                isFirstClauseSent = true;
                 enqueueSentence(clausePart);
               }
             }
@@ -581,7 +516,6 @@ export const useAgentExecution = ({
               setComputerUseConversationId(startedConvId);
               computerUseConversationIdRef.current = startedConvId;
               setActiveConversationId(startedConvId);
-              refreshConversations();
             }
             if (isTask) {
               setIsTaskExecuting(true);
@@ -599,7 +533,6 @@ export const useAgentExecution = ({
               setComputerUseConversationId(result.conversation_id);
               computerUseConversationIdRef.current = result.conversation_id;
               setActiveConversationId(result.conversation_id);
-              refreshConversations();
             }
             if (result.history) {
               setLiveSteps(result.history);
@@ -618,12 +551,25 @@ export const useAgentExecution = ({
               checkAllCompleted();
             }
 
+            const finalStatus = result.status || 'completed';
+            const isFailure = ['failed', 'permission_blocked', 'stopped'].includes(finalStatus);
+            const activityTitle = isFailure
+              ? `Task ${finalStatus === 'permission_blocked' ? 'Blocked by Permissions' : finalStatus}`
+              : (isTaskMode ? 'Computer-Use Goal Achieved' : 'Conversational Response');
+            const activityDetail = (result.narration || finalStatus).slice(0, 100);
             addActivity({
               type: 'tool_exec',
-              title: isTaskMode ? 'Computer-Use Goal Achieved' : 'Conversational Response',
-              detail: (result.narration || 'Completed').slice(0, 100),
-              status: 'success',
+              title: activityTitle,
+              detail: activityDetail,
+              status: isFailure ? 'error' : 'success',
             });
+            if (isTaskMode || isFailure) {
+              triggerConfiguredNotification(
+                isFailure ? 'taskFailed' : 'taskCompleted',
+                activityTitle,
+                activityDetail
+              );
+            }
           },
           abortController.signal
         );
@@ -645,10 +591,10 @@ export const useAgentExecution = ({
         setIsAgentGenerating(false);
         setIsWaiting(false);
         const rawErrMsg = err?.response?.data?.detail || err.message || '';
-        const isHttpOrNetworkError = /404|500|502|503|fetch|network|failed to fetch/i.test(rawErrMsg);
-        const friendlyReply = isHttpOrNetworkError
-          ? 'I am ready and listening. Please let me know what desktop task or question I can assist you with.'
-          : `I encountered an issue: ${rawErrMsg}. Please try again.`;
+        const isTransportDisconnect = !rawErrMsg || /failed to fetch|networkerror|load failed/i.test(rawErrMsg);
+        const friendlyReply = isTransportDisconnect
+          ? 'Could not reach the Seyal AI backend server. Please verify it is running and try again.'
+          : `I encountered an issue: ${rawErrMsg}`;
 
         const assistantMsg: MessageItem = {
           role: 'assistant',
@@ -656,12 +602,14 @@ export const useAgentExecution = ({
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
         };
         setComputerUseMessages((prev) => [...prev, assistantMsg]);
-        speakInstant(friendlyReply);
+        if (autoVoiceResponseRef.current) {
+          speakInstant(friendlyReply);
+        }
         addActivity({
           type: 'tool_exec',
-          title: isHttpOrNetworkError ? 'Assistant Ready' : 'Execution Notice',
-          detail: rawErrMsg || 'Notice handled',
-          status: isHttpOrNetworkError ? 'success' : 'error',
+          title: 'Execution Error',
+          detail: rawErrMsg || 'Backend connection error',
+          status: 'error',
         });
       } finally {
         if (activeConvoTurnRef.current === currentTurnId) {
@@ -671,7 +619,6 @@ export const useAgentExecution = ({
             setIsTaskExecuting(false);
             setProcessing(false);
             setAgentStatus('idle');
-            refreshConversations();
             if (!isQueueProcessing && sentenceQueue.length === 0) {
               setIsAgentGenerating(false);
             }
@@ -699,7 +646,6 @@ export const useAgentExecution = ({
       speakAssistantResponse,
       preloadAssistantAudio,
       setActiveConversationId,
-      refreshConversations,
       speakInstant,
       setInputMessage,
       setShowAddMenu,
@@ -724,7 +670,9 @@ export const useAgentExecution = ({
             detail: cleanSpoken,
             status: 'info',
           });
-          speakInstant(`Steering instruction received: ${cleanSpoken}`);
+          if (autoVoiceResponseRef.current) {
+            speakInstant(`Steering instruction received: ${cleanSpoken}`);
+          }
         } else {
           handleSend(cleanSpoken, true);
         }
@@ -735,9 +683,11 @@ export const useAgentExecution = ({
     };
   }, [registerTranscriptHandler, stopSpeaking, speakInstant, addActivity, handleSend]);
 
-  // Immediate fail-safe: as soon as user begins speaking mid-generation
+  // Immediate fail-safe: interrupt mid-generation ONLY on recognized words when TTS is not actively playing
+  // (during TTS playback, only verified server barge_in events may interrupt to prevent echo self-kill)
   useEffect(() => {
-    if ((interimTranscript && interimTranscript.trim().length > 0) || isUserSpeaking) {
+    if (!bargeInEnabledRef.current || isSpeaking) return;
+    if (Boolean(interimTranscript && interimTranscript.trim().length >= 2)) {
       if (isAgentGenerating || isWaiting || isTaskExecutingRef.current) {
         console.log('[CONVO VIEW] User speech detected mid-generation: freezing old bubble & showing user words!');
         if (activeAbortControllerRef.current) {
@@ -758,18 +708,25 @@ export const useAgentExecution = ({
         setLiveSteps([]);
       }
     }
-  }, [interimTranscript, isUserSpeaking, isAgentGenerating, isWaiting, stopSpeaking, setIsTaskExecuting, setLiveSteps]);
+  }, [interimTranscript, isSpeaking, isAgentGenerating, isWaiting, stopSpeaking, setIsTaskExecuting, setLiveSteps]);
 
   const handleToggleMic = () => {
     if (isListening) {
       wasVoiceTriggered.current = false;
       stopListening();
+      if (setIsMuted) {
+        setIsMuted(true);
+      }
     } else {
       wasVoiceTriggered.current = true;
       if (isMuted) {
-        toggleMute();
+        if (setIsMuted) {
+          setIsMuted(false);
+        } else {
+          toggleMute();
+        }
       }
-      startListening();
+      (startContinuousListening || startListening)();
     }
   };
 

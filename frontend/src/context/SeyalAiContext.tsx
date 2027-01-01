@@ -10,7 +10,6 @@ import type {
   ActivityEvent,
   MessageItem,
   StepItem,
-  ConversationSummary,
 } from '../types';
 import { loadSavedRadialOrder, saveRadialOrder } from '../config/radialActionsConfig';
 
@@ -18,6 +17,11 @@ export type NavView =
   | 'dashboard'
   | 'assistant'
   | 'computer_use'
+  | 'camera'
+  | 'documents'
+  | 'browser'
+  | 'creative'
+  | 'android'
   | 'system'
   | 'applications'
   | 'files'
@@ -37,7 +41,7 @@ export const createWelcomeMessage = (userName = 'User', _assistantName = 'Seyal 
     role: 'assistant',
     content: getWelcomeGreetingText(userName),
     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-    model_used: 'gemini-2.5-flash',
+    model_used: 'gemini-3.1-flash-lite',
   };
 };
 
@@ -70,11 +74,6 @@ interface SeyalAiContextType {
   setAgentStatus: (status: string) => void;
   liveSteps: StepItem[];
   setLiveSteps: React.Dispatch<React.SetStateAction<StepItem[]>>;
-  conversations: ConversationSummary[];
-  setConversations: React.Dispatch<React.SetStateAction<ConversationSummary[]>>;
-  pinnedConversationIds: string[];
-  setPinnedConversationIds: React.Dispatch<React.SetStateAction<string[]>>;
-  togglePinConversation: (id: string) => void;
   refreshState: () => Promise<void>;
   requestNameChange: (targetName: string) => Promise<string>;
   confirmAction: (confirmed: boolean) => Promise<{ success: boolean; message: string }>;
@@ -82,12 +81,6 @@ interface SeyalAiContextType {
   addActivity: (event: Omit<ActivityEvent, 'id' | 'timestamp'>) => void;
   triggerEmergencyStop: () => void;
   resetChatContext: () => Promise<void>;
-  conversationsVersion: number;
-  refreshConversations: () => void;
-  isSidebarCollapsed: boolean;
-  setIsSidebarCollapsed: (collapsed: boolean | ((prev: boolean) => boolean)) => void;
-  isConvoSidebarCollapsed: boolean;
-  setIsConvoSidebarCollapsed: (collapsed: boolean | ((prev: boolean) => boolean)) => void;
   isHeroLogoOpen: boolean;
   setIsHeroLogoOpen: (open: boolean) => void;
   isHeroLogoClosing: boolean;
@@ -112,7 +105,6 @@ export const SeyalAiProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [activeView, setActiveView] = useState<NavView>('assistant');
   const [activeSettingsTab, setActiveSettingsTab] = useState<string>('general');
   const [isComputerUseActive, setIsComputerUseActive] = useState<boolean>(true);
-  const [conversationsVersion, setConversationsVersion] = useState<number>(0);
 
   const openSettingsTab = useCallback((tab: string) => {
     setActiveSettingsTab(tab);
@@ -127,17 +119,14 @@ export const SeyalAiProvider: React.FC<{ children: React.ReactNode }> = ({ child
     saveRadialOrder(order);
   }, []);
 
-  // Convo sidebar collapse state: defaults to OPEN (false)
-  const [isConvoSidebarCollapsed, setIsConvoSidebarCollapsed] = useState<boolean>(false);
-
   // Hero Logo Orb state: waits 1 second after app launch before opening
   const [isHeroLogoOpen, setIsHeroLogoOpen] = useState<boolean>(false);
   const [isHeroLogoClosing, setIsHeroLogoClosing] = useState<boolean>(false);
   const [heroLogoTrigger, setHeroLogoTrigger] = useState<number>(0);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Floating text input bar popup state (defaults to open in original view)
-  const [isTextInputPopupOpen, setIsTextInputPopupOpen] = useState<boolean>(true);
+  // Voice-First default: keep text input hidden as a collapsible keyboard fallback
+  const [isTextInputPopupOpen, setIsTextInputPopupOpen] = useState<boolean>(false);
 
   const openHeroLogo = useCallback(() => {
     if (closeTimerRef.current) {
@@ -172,21 +161,16 @@ export const SeyalAiProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
 
 
-  // Clear any legacy persisted collapsed state so it always defaults to open
+  // Clear legacy persisted conversation/sidebar storage caches on startup
   useEffect(() => {
     try {
       localStorage.removeItem('seyal_sidebar_collapsed');
       localStorage.removeItem('seyal_simple_sidebar_collapsed');
       localStorage.removeItem('seyal_convo_sidebar_collapsed');
+      localStorage.removeItem('seyal_agent_conv_cache');
+      localStorage.removeItem('seyal_pinned_agent_task_ids');
+      localStorage.removeItem('seyal_pinned_conversation_ids');
     } catch { }
-  }, []);
-
-  const handleSetIsConvoSidebarCollapsed = useCallback((val: boolean | ((prev: boolean) => boolean)) => {
-    setIsConvoSidebarCollapsed((prev) => (typeof val === 'function' ? val(prev) : val));
-  }, []);
-
-  const refreshConversations = useCallback(() => {
-    setConversationsVersion((v) => v + 1);
   }, []);
 
   // Initialise identity with the user name from the Supabase JWT metadata so the
@@ -217,36 +201,6 @@ export const SeyalAiProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [agentStatus, setAgentStatus] = useState<string>('idle');
   const [liveSteps, setLiveSteps] = useState<StepItem[]>([]);
 
-  // Global Conversation History & Pinned States
-  const [conversations, setConversations] = useState<ConversationSummary[]>(() => {
-    try {
-      const cached = localStorage.getItem('seyal_agent_conv_cache');
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [pinnedConversationIds, setPinnedConversationIds] = useState<string[]>(() => {
-    try {
-      const stored =
-        localStorage.getItem('seyal_pinned_agent_task_ids') ||
-        localStorage.getItem('seyal_pinned_conversation_ids');
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const togglePinConversation = useCallback((id: string) => {
-    setPinnedConversationIds((prev) => {
-      const next = prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id];
-      try {
-        localStorage.setItem('seyal_pinned_agent_task_ids', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  }, []);
   const [computerUseMessages, setComputerUseMessages] = useState<MessageItem[]>([]);
 
   const activeConversationId = computerUseConversationId;
@@ -442,26 +396,30 @@ export const SeyalAiProvider: React.FC<{ children: React.ReactNode }> = ({ child
       detail: 'Manual emergency stop triggered by operator',
       status: 'error',
     });
-    // Attempt resetting chat or canceling any confirmation
-    api.cancelPendingConfirmation().catch(() => { });
+    setIsTaskExecuting(false);
+    setAgentStatus('stopped');
+    window.dispatchEvent(new Event('seyal_abort_stream'));
+    api.stopComputerUse().catch(() => {});
+    api.emergencyStopTasks('Manual emergency stop triggered by operator').catch(() => {});
+    api.cancelPendingConfirmation().catch(() => {});
   };
 
   const resetChatContext = async () => {
     try {
-      if (!isComputerUseActive) {
-        await api.resetChat();
-      }
+      await api.resetChat().catch(() => {});
       setMessages([]);
       setActiveConversationId(null);
+      setLiveSteps([]);
+      setIsTextInputPopupOpen(false);
       userHasInteractedRef.current = false;
       addActivity({
         type: 'chat',
-        title: isComputerUseActive ? 'Agent Session Reset' : 'Context Reset',
-        detail: isComputerUseActive ? 'Computer-Use Agent session cleared.' : 'Conversation session cleared.',
+        title: 'Session Reset',
+        detail: 'Temporary in-RAM session context cleared.',
         status: 'info',
       });
     } catch (err: any) {
-      console.error('Reset chat failed:', err);
+      console.error('Reset session failed:', err);
     }
   };
 
@@ -496,11 +454,6 @@ export const SeyalAiProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setAgentStatus,
         liveSteps,
         setLiveSteps,
-        conversations,
-        setConversations,
-        pinnedConversationIds,
-        setPinnedConversationIds,
-        togglePinConversation,
         refreshState,
         requestNameChange,
         confirmAction,
@@ -508,12 +461,6 @@ export const SeyalAiProvider: React.FC<{ children: React.ReactNode }> = ({ child
         addActivity,
         triggerEmergencyStop,
         resetChatContext,
-        conversationsVersion,
-        refreshConversations,
-        isSidebarCollapsed: isConvoSidebarCollapsed,
-        setIsSidebarCollapsed: handleSetIsConvoSidebarCollapsed,
-        isConvoSidebarCollapsed,
-        setIsConvoSidebarCollapsed: handleSetIsConvoSidebarCollapsed,
         isHeroLogoOpen,
         setIsHeroLogoOpen,
         isHeroLogoClosing,

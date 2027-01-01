@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from seyal_ai.core.context import ContextManager
-from seyal_ai.llm.providers.base import ModelTier
+from seyal_ai.llm.providers.base import LLMMessage, ModelTier
 from seyal_ai.llm.router import ModelRouter
 from seyal_ai.tools.executor import ToolExecutor
 from seyal_ai.tools.registry import ToolRegistry
@@ -30,8 +30,24 @@ _TOOL_INTENT_COMMANDS = {
     "volume ", "mute", "unmute", "brightness ",
     "shutdown", "restart", "sleep pc", "lock pc", "lock screen",
     "wifi ", "bluetooth ", "ip address", "system specs", "hardware status", "diagnostic",
-    "delete file", "create file", "search file", "list files", "read file",
+    "delete file", "delete ", "create file", "create folder", "search file", "find file",
+    "list files", "read file", "edit file", "rename ", "move file", "copy file",
+    "compress ", "extract ", "transfer ", "send to phone", "send to device",
+    "run command", "execute command", "powershell",
     "google search", "navigate to", "open website", "open url",
+    # Autonomous Studio & Personal Worker Triggers
+    "camera", "webcam", "qr code", "barcode", "scan qr", "scan barcode",
+    "create pdf", "pdf create", "make pdf", "generate pdf",
+    "create docx", "create word", "word doc", "word file", "docx",
+    "create excel", "excel sheet", "xlsx", "spreadsheet",
+    "create ppt", "powerpoint", "pptx", "slide deck", "presentation",
+    "read pdf", "read document", "compare document", "compare pdf",
+    "research ", "deep research", "web search", "latest news",
+    "3d model", "arc reactor", "blender script", "generate image", "create image",
+    "android", "adb", "phone-la", "phone la", "my phone", "mobile-la", "mobile la",
+    "remind me", "remind pannu", "reminder", "reminders",
+    "remember that", "remember my", "save rule", "standing rule", "always reply",
+    "always call me", "my bio", "my profile", "nyabagam", "nabagam",
 }
 
 # Category-specific action triggers for Smart Tool Pruning
@@ -44,10 +60,20 @@ _CATEGORY_INTENT_PATTERNS: dict[str, tuple[str, ...]] = {
     "vision": (
         "screenshot", "capture screen", "capture photo", "take photo", "record screen",
         "describe screen", "read screen", "screen ocr", "read screen text",
+        "camera", "webcam", "qr", "barcode", "in front of camera",
+    ),
+    "documents": (
+        "pdf", "docx", "word doc", "word file", "excel", "xlsx", "spreadsheet",
+        "powerpoint", "pptx", "presentation", "slide", "document", "compare doc",
     ),
     "browser": (
         "google search", "search web", "search internet", "browse ", "open website",
         "open url", "navigate to", "chrome", "firefox", "edge browser", "web page",
+        "research", "deep research", "latest news", "search online",
+    ),
+    "creative": (
+        "3d ", "arc reactor", "glb", "obj", "stl", "blender", "bpy",
+        "generate image", "create image", "cyber drone", "hologram crystal",
     ),
     "application": (
         "open ", "launch ", "close ", "kill ", "switch app", "list apps", "running apps",
@@ -61,6 +87,12 @@ _CATEGORY_INTENT_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "devices": (
         "device", "bluetooth", "wifi", "network", "ip address", "hardware status",
+        "android", "adb", "phone", "mobile",
+    ),
+    "personal": (
+        "remind", "reminder", "remember", "standing rule", "always call", "always reply",
+        "always warn", "profile", "bio-data", "biodata", "my college", "my course",
+        "my name", "my habit", "my goal", "nyabagam", "nabagam",
     ),
 }
 
@@ -68,12 +100,50 @@ _CATEGORY_INTENT_PATTERNS: dict[str, tuple[str, ...]] = {
 _EXPANDED_CATEGORY_MAP: dict[str, set[str]] = {
     "system": {"system"},
     "vision": {"vision", "system"},  # Screenshot is housed under system
+    "documents": {"documents", "files", "file"},
     "browser": {"browser", "web"},
+    "creative": {"creative"},
     "application": {"application", "desktop"},
     "files": {"files", "file"},
     "terminal": {"terminal", "system"},
     "devices": {"devices", "system"},
+    "personal": {"personal", "memory"},
 }
+
+# Patterns that directly belong to Seyal AI's 65+ backend autonomous tools
+# (bypassing the slow screenshot/click GUI loop and allowing Tanglish questions)
+_AUTONOMOUS_TOOL_PATTERNS: tuple[str, ...] = (
+    # Camera / Vision
+    "camera", "webcam", "qr code", "scan qr", "barcode", "scan barcode",
+    # Documents & Office Studio
+    "pdf", "docx", "word doc", "word file", "excel", "xlsx", "spreadsheet",
+    "powerpoint", "pptx", "slide deck", "presentation", "compare document",
+    "read document", "create document",
+    # Browser / Web Research
+    "deep research", "research ", "latest news", "search online", "summarize web",
+    # 3D & Creative Studio
+    "3d model", "arc reactor", "blender script", "blender ", "glb", "stl model",
+    "obj model", "generate image", "create image",
+    # Android / Phone Control
+    "android", "adb", "phone-la", "phone la", "my phone", "mobile-la", "mobile la",
+    "connected phones", "connect phone",
+    # Personal Hub (reminders, bio-data, standing rules)
+    "remind me", "remind pannu", "reminder", "reminders",
+    "remember that", "remember my", "standing rule", "save rule",
+    "always reply", "always call me", "always warn", "nyabagam", "nabagam",
+    "my profile", "my bio", "bio-data", "biodata", "what do you know about me",
+    "what do you remember", "enna reminders", "enna rules",
+)
+
+
+def is_autonomous_tool_goal(user_input: str) -> bool:
+    """Return True if the request targets Seyal AI's direct tool ecosystem
+    (vision camera, documents, web research, 3D/creative, Android ADB, personal reminders/bio-data),
+    even when phrased as a question in English or Tanglish."""
+    lowered = user_input.lower().strip()
+    if not lowered:
+        return False
+    return any(pat in lowered for pat in _AUTONOMOUS_TOOL_PATTERNS)
 
 _EXPLICIT_QUESTION_STARTERS = (
     "what", "why", "how", "who", "when", "where", "can", "could", "explain", "describe", "tell",
@@ -91,12 +161,17 @@ def _requires_tools(user_input: str) -> bool:
         return False
 
     # Pure conversational / informational questions go to Fast Streaming Path
-    if lowered.endswith("?") and not any(cmd in lowered for cmd in ("take screenshot", "open ", "launch ")):
+    # unless they explicitly ask for a direct local OS/file action.
+    explicit_action_in_question = (
+        "take screenshot", "open ", "launch ", "delete file", "find file",
+        "search file", "list files", "read file", "rename ", "run command",
+    )
+    if lowered.endswith("?") and not any(cmd in lowered for cmd in explicit_action_in_question):
         return False
 
     words = lowered.split()
     first_word = words[0] if words else ""
-    if first_word in _EXPLICIT_QUESTION_STARTERS and not any(cmd in lowered for cmd in ("take screenshot", "open ", "launch ")):
+    if first_word in _EXPLICIT_QUESTION_STARTERS and not any(cmd in lowered for cmd in explicit_action_in_question):
         return False
 
     # Check for direct action command patterns
@@ -112,7 +187,7 @@ def resolve_relevant_categories(user_input: str) -> set[str] | None:
         - A small set of category names (e.g. {'system'} or {'browser', 'web'}).
         - None if it requires tools but intent spans general/unspecified categories (falls back to all tools).
     """
-    if not _requires_tools(user_input):
+    if not _requires_tools(user_input) and not is_autonomous_tool_goal(user_input):
         return None
 
     lowered = user_input.lower().strip()
@@ -212,8 +287,8 @@ class Orchestrator:
                 if show_thinking and iteration > 0:
                     print_thinking(f"Thinking... (step {iteration + 1})")
 
-                # Send to LLM (offer tools only on first pass if tools are needed)
-                active_tools = tool_schemas if (tool_schemas and iteration == 0) else None
+                # Send to LLM (keep tools attached across iterations so multi-tool chaining works)
+                active_tools = tool_schemas if tool_schemas else None
                 messages = ctx.get_messages()
 
                 response = await self._router.generate(
@@ -290,6 +365,19 @@ class Orchestrator:
         """
         ctx = context or self._context
         self.last_tool_calls = []
+
+        if allow_tools and _requires_tools(user_input):
+            full_response = await self.process(
+                user_input=user_input,
+                tier=tier,
+                show_thinking=False,
+                allow_tools=True,
+                context=ctx,
+            )
+            if full_response:
+                yield full_response
+            return
+
         ctx.add_user_message(user_input)
         messages = ctx.get_messages()
 
@@ -310,6 +398,106 @@ class Orchestrator:
             if ctx._messages and ctx._messages[-1].role == "user":
                 ctx._messages.pop()
             raise
+
+    async def run_autonomous_goal(
+        self,
+        goal: str,
+        persona_context: str = "",
+        tier: ModelTier = ModelTier.FAST,
+        max_iterations: int = 4,
+    ) -> dict[str, Any]:
+        """Execute a single voice/text goal directly through registered Seyal AI tools.
+
+        Returns a structured dict suitable for ConversationalComputerUseAgent:
+        {success, narration, tools_used, steps_executed}
+        """
+        target_categories = resolve_relevant_categories(goal)
+        if target_categories:
+            tool_schemas = self._registry.get_schemas(categories=target_categories)
+        else:
+            tool_schemas = self._registry.get_schemas()
+        if not tool_schemas:
+            tool_schemas = self._registry.get_schemas()
+
+        sys_lines = [
+            "You are Seyal AI, an autonomous voice-first personal AI worker on Windows.",
+            "Execute the user's request directly using the available tools instead of telling them to click manually.",
+            "Reply in 1-2 short, natural spoken sentences (no markdown tables, bullets, or code blocks).",
+            "Match the user's language (friendly Tanglish if they spoke Tanglish, English otherwise).",
+        ]
+        if persona_context.strip():
+            sys_lines.append("")
+            sys_lines.append("Personal Context & Active Standing Rules:")
+            sys_lines.append(persona_context.strip())
+
+        messages: list[LLMMessage] = [
+            LLMMessage(role="system", content="\n".join(sys_lines)),
+            LLMMessage(role="user", content=goal),
+        ]
+
+        tools_used: list[dict[str, Any]] = []
+        final_narration = ""
+        all_succeeded = True
+
+        for iteration in range(max(1, max_iterations)):
+            response = await self._router.generate(
+                messages=messages,
+                tier=tier,
+                tools=tool_schemas if tool_schemas else None,
+            )
+
+            if not response.has_tool_calls:
+                final_narration = (response.content or "").strip()
+                break
+
+            if response.content:
+                messages.append(LLMMessage(role="assistant", content=response.content))
+
+            for tc in response.tool_calls:
+                params = tc.arguments if isinstance(tc.arguments, dict) else {}
+                log.info(
+                    "Autonomous worker [%d/%d] calling tool: %s(%s)",
+                    iteration + 1,
+                    max_iterations,
+                    tc.name,
+                    params,
+                )
+                result = await self._executor.execute(tool_name=tc.name, parameters=params)
+                if not result.success:
+                    all_succeeded = False
+                tools_used.append({
+                    "name": tc.name,
+                    "arguments": params,
+                    "success": result.success,
+                    "output": str(result.output or ""),
+                })
+                messages.append(
+                    LLMMessage(
+                        role="tool",
+                        name=tc.name,
+                        tool_call_id=tc.id,
+                        content=str(result.output or ""),
+                    )
+                )
+
+        if not final_narration:
+            if tools_used:
+                last_out = str(tools_used[-1].get("output") or "").strip()
+                final_narration = (
+                    last_out[:240]
+                    if last_out
+                    else f"Done! Executed {', '.join(t['name'] for t in tools_used)}."
+                )
+            else:
+                final_narration = "I could not find a matching tool for that request."
+                all_succeeded = False
+
+        return {
+            "success": all_succeeded if tools_used else bool(final_narration),
+            "narration": final_narration,
+            "tools_used": tools_used,
+            "steps_executed": max(1, len(tools_used)) if tools_used else 0,
+        }
 
     def reset(self) -> None:
         """Reset the conversation context."""

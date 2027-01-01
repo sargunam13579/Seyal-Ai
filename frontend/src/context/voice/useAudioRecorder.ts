@@ -1,9 +1,10 @@
-import { useRef, useCallback } from 'react';
+import { useRef, useCallback, useEffect, useMemo } from 'react';
 import { api } from '../../services/api';
 import { downsampleBuffer, encodeWavBlob } from './types';
 
 export interface UseAudioRecorderOptions {
   recognitionLangRef: React.MutableRefObject<string>;
+  bargeInEnabledRef: React.MutableRefObject<boolean>;
   isSpeakingRef: React.MutableRefObject<boolean>;
   isProcessingRef: React.MutableRefObject<boolean>;
   lastSpeechEndTimeRef: React.MutableRefObject<number>;
@@ -14,12 +15,14 @@ export interface UseAudioRecorderOptions {
   onSilenceTimeout: () => void;
   onFinalTranscript: (text: string) => void;
   onError: (msg: string) => void;
+  onMicStateChange?: (active: boolean) => void;
   setInterimTranscript: (text: string) => void;
 }
 
 export function useAudioRecorder(options: UseAudioRecorderOptions) {
   const {
     recognitionLangRef,
+    bargeInEnabledRef,
     isSpeakingRef,
     isProcessingRef,
     lastSpeechEndTimeRef,
@@ -30,8 +33,28 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
     onSilenceTimeout,
     onFinalTranscript,
     onError,
+    onMicStateChange,
     setInterimTranscript,
   } = options;
+
+  const callbacksRef = useRef({
+    onSpeechDetected,
+    onSilenceTimeout,
+    onFinalTranscript,
+    onError,
+    onMicStateChange,
+    setInterimTranscript,
+  });
+  useEffect(() => {
+    callbacksRef.current = {
+      onSpeechDetected,
+      onSilenceTimeout,
+      onFinalTranscript,
+      onError,
+      onMicStateChange,
+      setInterimTranscript,
+    };
+  });
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -40,8 +63,12 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
   const isAudioSpeakingDetectedRef = useRef<boolean>(false);
   const silenceDetectionTimerRef = useRef<any>(null);
   const isTranscribingBackendRef = useRef<boolean>(false);
+  const isStartingMicRef = useRef<boolean>(false);
+  const micSessionIdRef = useRef<number>(0);
 
   const stopAudioVADRecorder = useCallback(() => {
+    micSessionIdRef.current += 1;
+    isStartingMicRef.current = false;
     if (silenceDetectionTimerRef.current) {
       clearTimeout(silenceDetectionTimerRef.current);
       silenceDetectionTimerRef.current = null;
@@ -72,10 +99,13 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
     }
     audioBufferChunksRef.current = [];
     isAudioSpeakingDetectedRef.current = false;
+    callbacksRef.current.onMicStateChange?.(false);
   }, []);
 
   const startAudioVADRecorder = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      callbacksRef.current.onError('Microphone capture is unavailable in this environment.');
+      callbacksRef.current.onMicStateChange?.(false);
       return;
     }
 
@@ -87,6 +117,13 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
       if (audioContextRef.current.state === 'suspended') {
         audioContextRef.current.resume().catch(() => {});
       }
+      isStartingMicRef.current = false;
+      connectWebSocket();
+      callbacksRef.current.onMicStateChange?.(true);
+      return;
+    }
+
+    if (isStartingMicRef.current) {
       return;
     }
 
@@ -99,6 +136,9 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
       mediaStreamRef.current = null;
     }
 
+    const sessionId = ++micSessionIdRef.current;
+    isStartingMicRef.current = true;
+
     navigator.mediaDevices
       .getUserMedia({
         audio: {
@@ -108,6 +148,14 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
         },
       })
       .then(async (stream) => {
+        if (sessionId !== micSessionIdRef.current) {
+          try {
+            stream.getTracks().forEach((t) => t.stop());
+          } catch {
+            // ignore
+          }
+          return;
+        }
         mediaStreamRef.current = stream;
         const audioTrack = stream.getAudioTracks()[0];
         if (audioTrack) {
@@ -177,9 +225,6 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
             if (audioCtx.state === 'suspended') {
               audioCtx.resume().catch(() => {});
             }
-            if (isProcessingRef.current || isTranscribingBackendRef.current) {
-              return;
-            }
 
             const inputData = e.inputBuffer.getChannelData(0);
 
@@ -189,7 +234,19 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
             }
             const rms = Math.sqrt(sum / inputData.length);
 
-            // 1. Full-Duplex Continuous Stream for Real-time Acoustic Barge-In:
+            // Half-duplex speaker-safe gate: when acoustic barge-in is OFF (default for laptop speakers),
+            // never stream speaker playback or post-TTS reverb to /voice/ws STT!
+            if (
+              !bargeInEnabledRef.current &&
+              (isSpeakingRef.current || Date.now() - lastSpeechEndTimeRef.current < 650)
+            ) {
+              audioBufferChunksRef.current = [];
+              isAudioSpeakingDetectedRef.current = false;
+              return;
+            }
+
+            // 1. Full-Duplex Continuous Stream for Real-time Acoustic Barge-In & Live STT:
+            //    Always stream live PCM chunks even while a prior turn is finishing.
             if (voiceWsRef.current && voiceWsRef.current.readyState === WebSocket.OPEN) {
               const targetRate = 16000;
               const downsampled = downsampleBuffer(inputData, audioCtx.sampleRate, targetRate);
@@ -202,7 +259,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
             }
 
             // 2. Client-side offline fallback buffer management:
-            if (isSpeakingRef.current || isProcessingRef.current) {
+            if (isSpeakingRef.current || isProcessingRef.current || isTranscribingBackendRef.current) {
               audioBufferChunksRef.current = [];
               isAudioSpeakingDetectedRef.current = false;
               return;
@@ -220,7 +277,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
               if (!isAudioSpeakingDetectedRef.current) {
                 isAudioSpeakingDetectedRef.current = true;
                 if (!voiceWsRef.current || voiceWsRef.current.readyState !== WebSocket.OPEN) {
-                  onSpeechDetected();
+                  callbacksRef.current.onSpeechDetected();
                 }
               }
               if (!voiceWsRef.current || voiceWsRef.current.readyState !== WebSocket.OPEN) {
@@ -240,7 +297,7 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
               if (!silenceDetectionTimerRef.current) {
                 silenceDetectionTimerRef.current = setTimeout(async () => {
                   isAudioSpeakingDetectedRef.current = false;
-                  onSilenceTimeout();
+                  callbacksRef.current.onSilenceTimeout();
                   silenceDetectionTimerRef.current = null;
 
                   const chunks = audioBufferChunksRef.current;
@@ -274,19 +331,19 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
 
                     if (res && res.text && res.text.trim()) {
                       console.log('[VOICE VAD] Backend STT result:', res.text);
-                      onFinalTranscript(res.text.trim());
+                      callbacksRef.current.onFinalTranscript(res.text.trim());
                     } else {
-                      setInterimTranscript('');
+                      callbacksRef.current.setInterimTranscript('');
                       if (res && res.error) {
                         console.warn('[VOICE VAD] STT error:', res.error);
-                        onError(`Speech recognition: ${res.error}`);
+                        callbacksRef.current.onError(`Speech recognition: ${res.error}`);
                       } else {
-                        onError('Voice not clearly recognized. Please speak closer to microphone.');
+                        callbacksRef.current.onError('Voice not clearly recognized. Please speak closer to microphone.');
                       }
                     }
                   } catch (err) {
                     console.debug('[VOICE VAD] Transcription notice:', err);
-                    setInterimTranscript('');
+                    callbacksRef.current.setInterimTranscript('');
                   } finally {
                     isTranscribingBackendRef.current = false;
                   }
@@ -300,34 +357,57 @@ export function useAudioRecorder(options: UseAudioRecorderOptions) {
           silentGain.gain.value = 0;
           scriptNode.connect(silentGain);
           silentGain.connect(audioCtx.destination);
+          if (sessionId !== micSessionIdRef.current) {
+            return;
+          }
+          isStartingMicRef.current = false;
+          callbacksRef.current.onMicStateChange?.(true);
         } catch (audioCtxErr) {
           console.warn('[VOICE] AudioContext initialization notice:', audioCtxErr);
+          if (sessionId !== micSessionIdRef.current) {
+            return;
+          }
+          isStartingMicRef.current = false;
+          callbacksRef.current.onMicStateChange?.(false);
+          callbacksRef.current.onError('Could not initialize laptop audio capture context.');
         }
       })
       .catch((err) => {
         console.warn('[VOICE] Mic permission access error:', err);
+        if (sessionId !== micSessionIdRef.current) {
+          return;
+        }
+        isStartingMicRef.current = false;
+        callbacksRef.current.onMicStateChange?.(false);
+        const msg =
+          err?.name === 'NotAllowedError'
+            ? 'Microphone access blocked by Windows or browser privacy settings.'
+            : err?.name === 'NotFoundError'
+            ? 'No microphone device found on this laptop.'
+            : `Microphone access failed: ${err?.message || 'Unknown audio error'}`;
+        callbacksRef.current.onError(msg);
       });
   }, [
     recognitionLangRef,
+    bargeInEnabledRef,
     isSpeakingRef,
     isProcessingRef,
     lastSpeechEndTimeRef,
     voiceWsRef,
     sendPcmChunk,
     connectWebSocket,
-    onSpeechDetected,
-    onSilenceTimeout,
-    onFinalTranscript,
-    onError,
-    setInterimTranscript,
   ]);
 
-  return {
-    audioContextRef,
-    mediaStreamRef,
-    scriptProcessorRef,
-    isAudioSpeakingDetectedRef,
-    startAudioVADRecorder,
-    stopAudioVADRecorder,
-  };
+  return useMemo(
+    () => ({
+      audioContextRef,
+      mediaStreamRef,
+      scriptProcessorRef,
+      isAudioSpeakingDetectedRef,
+      isStartingMicRef,
+      startAudioVADRecorder,
+      stopAudioVADRecorder,
+    }),
+    [startAudioVADRecorder, stopAudioVADRecorder]
+  );
 }

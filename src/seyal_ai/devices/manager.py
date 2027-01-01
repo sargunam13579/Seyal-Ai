@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import re
+import uuid
 from typing import Any
 
 from seyal_ai.devices.discovery import DeviceDiscoveryService
@@ -52,6 +53,8 @@ class UnifiedDeviceManager:
         self._transfer = transfer_bridge or SecureFileTransferBridge()
         self._handoff = handoff_engine or TaskHandoffEngine()
         self._lock = asyncio.Lock()
+        self._pending_commands: dict[str, list[dict[str, Any]]] = {}
+        self._command_results: dict[str, dict[str, Any]] = {}
 
         # Initialize default host laptop node
         self._register_default_host()
@@ -214,6 +217,20 @@ class UnifiedDeviceManager:
                     "device_name": target_node.name,
                 }
             elif target_node.device_type == DeviceType.PHONE:
+                if "companion_bridge" in target_node.capabilities:
+                    queued = self.queue_device_command(
+                        device_id=target_node.device_id,
+                        command_type=command_type,
+                        parameters=parameters,
+                    )
+                    return {
+                        "success": True,
+                        "queued": True,
+                        "command_id": queued["command_id"],
+                        "output": f"Queued '{command_type}' for paired companion device '{target_node.name}'.",
+                        "device_id": target_node.device_id,
+                        "device_name": target_node.name,
+                    }
                 return {
                     "success": False,
                     "output": "Mobile execution is disabled. Seyal AI is configured for Windows Laptop operation.",
@@ -228,3 +245,58 @@ class UnifiedDeviceManager:
                 }
         finally:
             await self.update_status(target_node.device_id, prev_status)
+
+    def queue_device_command(
+        self,
+        device_id: str,
+        command_type: str,
+        parameters: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Queue a command for an outbound companion device (e.g. Android) to poll and execute."""
+        cmd = {
+            "command_id": f"cmd_{uuid.uuid4().hex[:10]}",
+            "device_id": device_id,
+            "command_type": command_type,
+            "parameters": parameters or {},
+            "created_at": datetime.datetime.now(datetime.UTC).isoformat(),
+            "status": "pending",
+        }
+        self._pending_commands.setdefault(device_id, []).append(cmd)
+        return cmd
+
+    def pop_pending_commands(self, device_id: str) -> list[dict[str, Any]]:
+        """Claim and return all pending commands queued for *device_id*."""
+        return self._pending_commands.pop(device_id, [])
+
+    def ack_device_command(
+        self,
+        device_id: str,
+        command_id: str,
+        success: bool,
+        message: str = "",
+    ) -> dict[str, Any]:
+        """Record execution acknowledgement from the remote companion device."""
+        result = {
+            "command_id": command_id,
+            "device_id": device_id,
+            "success": success,
+            "message": message,
+            "acknowledged_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        }
+        self._command_results[command_id] = result
+        return result
+
+    def get_command_result(self, command_id: str) -> dict[str, Any] | None:
+        """Retrieve recorded execution acknowledgement for *command_id*."""
+        return self._command_results.get(command_id)
+
+
+_SHARED_DEVICE_MANAGER: UnifiedDeviceManager | None = None
+
+
+def get_device_manager() -> UnifiedDeviceManager:
+    """Return the process-wide shared UnifiedDeviceManager instance."""
+    global _SHARED_DEVICE_MANAGER
+    if _SHARED_DEVICE_MANAGER is None:
+        _SHARED_DEVICE_MANAGER = UnifiedDeviceManager()
+    return _SHARED_DEVICE_MANAGER

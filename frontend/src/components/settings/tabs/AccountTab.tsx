@@ -39,33 +39,40 @@ export const AccountTab: React.FC = () => {
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
+  const isLocalSession =
+    !user?.email ||
+    user.email.endsWith('@seyal.local') ||
+    user?.id === 'local-guest-user-0000' ||
+    user?.id === 'local-dev-user-0000';
+
+  // Fetch profile ONCE on mount so 15s background identity polls never overwrite user edits
   useEffect(() => {
+    let cancelled = false;
     const fetchProfile = async () => {
       setFetchingProfile(true);
       try {
         const res = await api.getProfile();
-        if (!res.setup_required && res.profile) {
-          setUserNameInput(res.profile.name || identity?.user_name || '');
-          setUserAgeInput(res.profile.age?.toString() || '25');
-          setUserGenderInput(res.profile.gender || 'male');
-          if (res.profile.mother_tongue) {
-            setMotherTongueInput(res.profile.mother_tongue);
-          }
+        if (cancelled) return;
+        if (res?.profile) {
+          if (res.profile.name) setUserNameInput(res.profile.name);
+          if (res.profile.age) setUserAgeInput(res.profile.age.toString());
+          if (res.profile.gender) setUserGenderInput(res.profile.gender);
+          if (res.profile.mother_tongue) setMotherTongueInput(res.profile.mother_tongue);
           if (res.profile.known_languages && res.profile.known_languages.length > 0) {
             setKnownLanguagesInput(res.profile.known_languages);
           }
-        } else {
-          setUserNameInput(identity?.user_name || '');
         }
       } catch (err) {
         console.warn('Failed to load profile details in settings:', err);
-        setUserNameInput(identity?.user_name || '');
       } finally {
-        setFetchingProfile(false);
+        if (!cancelled) setFetchingProfile(false);
       }
     };
-    fetchProfile();
-  }, [identity]);
+    void fetchProfile();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSelectAvatar = (presetId: string) => {
     setSelectedAvatarId(presetId);
@@ -106,18 +113,20 @@ export const AccountTab: React.FC = () => {
 
     setSavingProfile(true);
     try {
+      const trimmedName = userNameInput.trim();
       await api.setupProfile({
-        name: userNameInput.trim(),
+        name: trimmedName,
         age: parsedAge,
-        gender: userGenderInput as 'male' | 'female' | 'other',
+        gender: userGenderInput,
         mother_tongue: motherTongueInput,
         known_languages: knownLanguagesInput,
       });
+      await api.updateIdentity({ user_name: trimmedName }).catch(() => {});
       setProfileMessage({ text: 'Operator profile & language preferences saved successfully.', isError: false });
       addActivity({
         type: 'identity',
         title: 'Operator Profile Updated',
-        detail: `Operator: ${userNameInput.trim()} (${motherTongueInput}, ${knownLanguagesInput.join(', ')})`,
+        detail: `Operator: ${trimmedName} (${motherTongueInput}, ${knownLanguagesInput.join(', ')})`,
         status: 'success',
       });
       await refreshState();
@@ -134,9 +143,11 @@ export const AccountTab: React.FC = () => {
 
   const handlePasswordReset = async () => {
     const targetEmail = user?.email;
-    if (!targetEmail) {
-      setAuthActionMessage('No cloud account email associated with local session.');
-      setTimeout(() => setAuthActionMessage(null), 4000);
+    if (!targetEmail || targetEmail.endsWith('@seyal.local')) {
+      setAuthActionMessage(
+        'Local offline session active — manage your Master PIN in Settings → Security & Login.'
+      );
+      setTimeout(() => setAuthActionMessage(null), 5000);
       return;
     }
 
@@ -209,6 +220,7 @@ export const AccountTab: React.FC = () => {
           identityName={identity?.user_name}
           email={user?.email}
           uid={user?.id || (identity as any)?.user_id || 'usr_primary_local'}
+          isLocalSession={isLocalSession}
           copiedUid={copiedUid}
           selectedAvatarId={selectedAvatarId}
           currentPreset={currentPreset}
@@ -238,6 +250,7 @@ export const AccountTab: React.FC = () => {
         {/* 3. CLOUD AUTH & SESSION SECURITY */}
         <AuthenticationSecurityCard
           email={user?.email}
+          isLocalSession={isLocalSession}
           isResettingPassword={isResettingPassword}
           authActionMessage={authActionMessage}
           showSignOutConfirm={showSignOutConfirm}

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 from seyal_ai.utils.logging import get_logger
 
@@ -20,13 +21,53 @@ class ActiveTaskState:
     task_id: str
     goal: str
     start_time: float = field(default_factory=time.time)
+    completed_at: float | None = None
     current_step: int = 0
     max_steps: int = 20
     current_thought: str = ""
     last_action: str = ""
     is_active: bool = True
+    status: str = "in_progress"
     progress_percent: int = 0
     status_summary: str = "Starting"
+
+    def to_task_dict(self) -> dict[str, Any]:
+        step_status = (
+            "running"
+            if self.is_active
+            else ("completed" if self.status == "completed" else self.status)
+        )
+        return {
+            "plan_id": self.task_id,
+            "goal": {
+                "description": self.goal,
+                "created_at": self.start_time,
+            },
+            "status": "in_progress" if self.is_active else self.status,
+            "permission_state": None,
+            "needs_permission": False,
+            "task_type": "immediate",
+            "source": "computer_use",
+            "current_step_index": max(0, self.current_step - 1),
+            "total_steps": max(1, self.max_steps if self.is_active else max(1, self.current_step)),
+            "completed_steps": self.current_step,
+            "steps": [
+                {
+                    "step_id": f"{self.task_id}_step_{max(1, self.current_step)}",
+                    "order": max(1, self.current_step),
+                    "description": self.status_summary or self.last_action or self.current_thought or self.goal,
+                    "tool_name": "computer_use_agent",
+                    "status": step_status,
+                    "started_at": self.start_time,
+                    "completed_at": self.completed_at,
+                    "error": self.status_summary if self.status in ("failed", "cancelled") else None,
+                }
+            ],
+            "created_at": self.start_time,
+            "started_at": self.start_time,
+            "completed_at": self.completed_at,
+            "error": self.status_summary if self.status in ("failed", "cancelled") else None,
+        }
 
 
 class TelemetryHub:
@@ -81,20 +122,52 @@ class TelemetryHub:
         if task_id in self._active_tasks:
             state = self._active_tasks[task_id]
             state.is_active = False
+            state.status = "completed" if success else "failed"
+            state.completed_at = time.time()
             state.progress_percent = 100 if success else state.progress_percent
             state.status_summary = final_summary or ("Completed successfully" if success else "Failed")
             if self._primary_task_id == task_id:
                 self._primary_task_id = None
             log.info("Completed task in TelemetryHub: %s (success=%s)", task_id, success)
 
-    def cancel_task(self, task_id: str, reason: str = "User cancelled") -> None:
+    def cancel_task(self, task_id: str, reason: str = "User cancelled") -> bool:
         if task_id in self._active_tasks:
             state = self._active_tasks[task_id]
+            if not state.is_active:
+                return False
             state.is_active = False
+            state.status = "cancelled"
+            state.completed_at = time.time()
             state.status_summary = f"Cancelled: {reason}"
             if self._primary_task_id == task_id:
                 self._primary_task_id = None
             log.info("Cancelled task in TelemetryHub: %s", task_id)
+            return True
+        return False
+
+    def cancel_all_active(self, reason: str = "Emergency stop") -> list[str]:
+        cancelled: list[str] = []
+        now = time.time()
+        for tid, state in self._active_tasks.items():
+            if state.is_active:
+                state.is_active = False
+                state.status = "cancelled"
+                state.completed_at = now
+                state.status_summary = f"Cancelled: {reason}"
+                cancelled.append(tid)
+        self._primary_task_id = None
+        return cancelled
+
+    def list_tasks(self) -> list[dict[str, Any]]:
+        """Serialize tracked TelemetryHub tasks into Task Manager API format."""
+        return [state.to_task_dict() for state in self._active_tasks.values()]
+
+    def purge_finished_tasks(self) -> int:
+        """Remove completed/failed/cancelled TelemetryHub tasks while preserving active tasks."""
+        finished = [tid for tid, state in self._active_tasks.items() if not state.is_active]
+        for tid in finished:
+            del self._active_tasks[tid]
+        return len(finished)
 
     def get_primary_active_task(self) -> ActiveTaskState | None:
         if self._primary_task_id and self._primary_task_id in self._active_tasks:

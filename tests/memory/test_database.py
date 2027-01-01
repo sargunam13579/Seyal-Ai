@@ -27,15 +27,12 @@ from sqlalchemy.orm import selectinload
 
 from seyal_ai.database.engine import close_engine, get_session, init_engine
 from seyal_ai.database.models import (
-    Conversation,
-    Message,
+    MemoryEntry,
+    Preference,
     Session,
-    ToolCall,
-    ToolResult,
     User,
 )
 from seyal_ai.database.repositories.audit import AuditRepository
-from seyal_ai.database.repositories.conversation import ConversationRepository
 
 # ===========================================================================
 # 1. DATABASE ENGINE & PRAGMA CONFIGURATION TESTS
@@ -158,110 +155,49 @@ class TestSessionRelationship:
 
 
 # ===========================================================================
-# 4. CONVERSATION & MESSAGE THREAD PERSISTENCE TESTS
+# 4. EXPLICIT MEMORY & PREFERENCE PERSISTENCE TESTS
 # ===========================================================================
 
 
-class TestConversationMessagePersistence:
-    """Verifies hierarchical persistence of conversations and chronological messages."""
+class TestExplicitMemoryPersistence:
+    """Verifies persistent explicit memory entries and user preferences (without chat DB)."""
 
     @pytest.mark.asyncio
-    async def test_db_conversation_and_message_thread(self, tmp_path: Path):
+    async def test_db_memory_and_preference_persistence(self, tmp_path: Path):
         """
-        DB-04: ConversationRepository must create conversations, append user/assistant messages,
-        and retrieve complete message history in chronological order.
+        DB-04: Explicit MemoryEntry and Preference rows persist chronologically per user.
         """
-        db_file = tmp_path / "test_conv_thread.db"
+        db_file = tmp_path / "test_memory_entries.db"
         await init_engine(db_url=f"sqlite+aiosqlite:///{db_file}", echo=False)
 
-        conv_id: str
+        user_id: str
         async with get_session() as session:
-            user = User(name="Chat Tester")
+            user = User(name="Memory Tester")
             session.add(user)
             await session.flush()
-            user_sess = Session(user_id=user.id)
-            session.add(user_sess)
-            await session.flush()
+            user_id = user.id
 
-            repo = ConversationRepository(session)
-            conv = await repo.create_conversation(session_id=user_sess.id, summary="Seyal AI Task Thread")
-            conv_id = conv.id
-
-            m1 = await repo.add_message(conversation_id=conv.id, role="user", content="Open browser please")
-            m2 = await repo.add_message(conversation_id=conv.id, role="assistant", content="Opening browser now.")
-            assert m1.id is not None
-            assert m2.id is not None
-
-        # Verify retrieval
-        async with get_session() as session:
-            repo = ConversationRepository(session)
-            loaded_conv = await repo.get_conversation(conv_id)
-            assert loaded_conv is not None
-            assert len(loaded_conv.messages) == 2
-            assert loaded_conv.messages[0].role == "user"
-            assert loaded_conv.messages[1].role == "assistant"
-            assert "Opening browser" in loaded_conv.messages[1].content
-
-        await close_engine()
-
-
-# ===========================================================================
-# 5. TOOL CALL & TOOL RESULT RELATIONSHIP SCHEMA TESTS
-# ===========================================================================
-
-
-class TestToolCallResultSchema:
-    """Verifies ToolCall and ToolResult models linked to assistant messages."""
-
-    @pytest.mark.asyncio
-    async def test_db_tool_call_and_result_persistence(self, tmp_path: Path):
-        """
-        DB-05: Assistant message must associate with ToolCall and ToolResult entities
-        preserving JSON parameters and result payloads.
-        """
-        db_file = tmp_path / "test_tool_schema.db"
-        await init_engine(db_url=f"sqlite+aiosqlite:///{db_file}", echo=False)
-
-        msg_id: str
-
-        async with get_session() as session:
-            user = User(name="Tool Tester")
-            session.add(user)
-            await session.flush()
-            s = Session(user_id=user.id)
-            session.add(s)
-            await session.flush()
-            conv = Conversation(session_id=s.id, summary="Tool Plan")
-            session.add(conv)
-            await session.flush()
-
-            msg = Message(conversation_id=conv.id, role="assistant", content="Calling create_file tool")
-            session.add(msg)
-            await session.flush()
-            msg_id = msg.id
-
-            tc = ToolCall(message_id=msg.id, tool_name="create_file", parameters={"path": "report.txt"})
-            session.add(tc)
-            await session.flush()
-            assert tc.id is not None
-
-            tr = ToolResult(tool_call_id=tc.id, success=True, result_data={"bytes_written": 128})
-            session.add(tr)
-            await session.flush()
-
-        # Query back
-        async with get_session() as session:
-            result = await session.execute(
-                select(Message).where(Message.id == msg_id).options(
-                    selectinload(Message.tool_calls).selectinload(ToolCall.results)
-                )
+            mem = MemoryEntry(
+                user_id=user_id,
+                memory_type="semantic",
+                content="My project folder is D:/seyal_ai",
+                importance_score=0.9,
             )
-            loaded_msg = result.scalar_one_or_none()
-            assert loaded_msg is not None
-            assert len(loaded_msg.tool_calls) == 1
-            assert loaded_msg.tool_calls[0].tool_name == "create_file"
-            assert len(loaded_msg.tool_calls[0].results) == 1
-            assert loaded_msg.tool_calls[0].results[0].success
+            pref = Preference(user_id=user_id, key="default_browser", value="Chrome")
+            session.add_all([mem, pref])
+            await session.flush()
+
+        async with get_session() as session:
+            mems = (
+                await session.execute(select(MemoryEntry).where(MemoryEntry.user_id == user_id))
+            ).scalars().all()
+            prefs = (
+                await session.execute(select(Preference).where(Preference.user_id == user_id))
+            ).scalars().all()
+            assert len(mems) == 1
+            assert "D:/seyal_ai" in mems[0].content
+            assert len(prefs) == 1
+            assert prefs[0].value == "Chrome"
 
         await close_engine()
 
@@ -312,44 +248,37 @@ class TestCascadeDeletionIntegrity:
     """Verifies foreign key cascade clean-up of child records when parents are deleted."""
 
     @pytest.mark.asyncio
-    async def test_db_cascade_deletion_purges_child_messages(self, tmp_path: Path):
+    async def test_db_cascade_deletion_purges_user_children(self, tmp_path: Path):
         """
-        DB-07: Deleting a Conversation via repository must cascade and remove all
-        child messages, leaving zero orphan records in the database.
+        DB-07: Deleting a User must cascade and remove all Sessions and MemoryEntries,
+        leaving zero orphan records in the database.
         """
         db_file = tmp_path / "test_cascade_delete.db"
         await init_engine(db_url=f"sqlite+aiosqlite:///{db_file}", echo=False)
 
-        conv_id: str
+        user_id: str
         async with get_session() as session:
             user = User(name="Cascade Owner")
             session.add(user)
             await session.flush()
-            s = Session(user_id=user.id)
-            session.add(s)
+            user_id = user.id
+
+            s = Session(user_id=user_id)
+            mem = MemoryEntry(user_id=user_id, memory_type="episodic", content="Explicit reminder")
+            session.add_all([s, mem])
             await session.flush()
 
-            repo = ConversationRepository(session)
-            conv = await repo.create_conversation(session_id=s.id, summary="Cascade Target")
-            conv_id = conv.id
-
-            await repo.add_message(conversation_id=conv_id, role="user", content="Message to be cascade deleted 1")
-            await repo.add_message(conversation_id=conv_id, role="assistant", content="Message to be cascade deleted 2")
-
-        # Delete conversation
         async with get_session() as session:
-            repo = ConversationRepository(session)
-            await repo.delete_conversation(conv_id)
+            loaded_user = await session.get(User, user_id)
+            assert loaded_user is not None
+            await session.delete(loaded_user)
 
-        # Verify conversation and child messages are purged
         async with get_session() as session:
-            repo = ConversationRepository(session)
-            assert await repo.get_conversation(conv_id) is None
-
-            msg_count_res = await session.execute(
-                text(f"SELECT COUNT(*) FROM messages WHERE conversation_id='{conv_id}';")
+            assert await session.get(User, user_id) is None
+            mem_count_res = await session.execute(
+                text(f"SELECT COUNT(*) FROM memory_entries WHERE user_id='{user_id}';")
             )
-            assert msg_count_res.scalar_one() == 0
+            assert mem_count_res.scalar_one() == 0
 
         await close_engine()
 
@@ -422,9 +351,13 @@ class TestConcurrentWALModeOperations:
 
         async def worker_write(idx: int) -> bool:
             async with get_session() as session:
-                repo = ConversationRepository(session)
-                conv = await repo.create_conversation(session_id=session_id, summary=f"Conv Worker #{idx}")
-                await repo.add_message(conversation_id=conv.id, role="user", content=f"Concurrent message {idx}")
+                audit_repo = AuditRepository(session)
+                await audit_repo.log_action(
+                    f"worker_action_{idx}",
+                    session_id=session_id,
+                    tool_name="ReadFileTool",
+                    risk_level="low",
+                )
             return True
 
         # Run 20 concurrent workers

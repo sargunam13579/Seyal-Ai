@@ -10,7 +10,7 @@ from __future__ import annotations
 import ctypes
 import platform
 import time
-from ctypes import wintypes
+from typing import Any
 
 from seyal_ai.agents.computer_use.models import AutomationInterruptException
 from seyal_ai.agents.computer_use.screen import (
@@ -18,6 +18,21 @@ from seyal_ai.agents.computer_use.screen import (
     VirtualScreenBounds,
 )
 from seyal_ai.utils.logging import get_logger
+
+_WIN_LONG: Any
+_WIN_DWORD: Any
+_WIN_WORD: Any
+
+if platform.system() == "Windows":
+    from ctypes import wintypes
+
+    _WIN_LONG = wintypes.LONG
+    _WIN_DWORD = wintypes.DWORD
+    _WIN_WORD = wintypes.WORD
+else:
+    _WIN_LONG = ctypes.c_long
+    _WIN_DWORD = ctypes.c_uint32
+    _WIN_WORD = ctypes.c_uint16
 
 log = get_logger("agents.computer_use.input")
 
@@ -84,30 +99,30 @@ VK_MAP: dict[str, int] = {
 # Win32 Struct definitions for SendInput
 class MOUSEINPUT(ctypes.Structure):
     _fields_ = [
-        ("dx", wintypes.LONG),
-        ("dy", wintypes.LONG),
-        ("mouseData", wintypes.DWORD),
-        ("dwFlags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
+        ("dx", _WIN_LONG),
+        ("dy", _WIN_LONG),
+        ("mouseData", _WIN_DWORD),
+        ("dwFlags", _WIN_DWORD),
+        ("time", _WIN_DWORD),
         ("dwExtraInfo", ctypes.c_size_t),
     ]
 
 
 class KEYBDINPUT(ctypes.Structure):
     _fields_ = [
-        ("wVk", wintypes.WORD),
-        ("wScan", wintypes.WORD),
-        ("dwFlags", wintypes.DWORD),
-        ("time", wintypes.DWORD),
+        ("wVk", _WIN_WORD),
+        ("wScan", _WIN_WORD),
+        ("dwFlags", _WIN_DWORD),
+        ("time", _WIN_DWORD),
         ("dwExtraInfo", ctypes.c_size_t),
     ]
 
 
 class HARDWAREINPUT(ctypes.Structure):
     _fields_ = [
-        ("uMsg", wintypes.DWORD),
-        ("wParamL", wintypes.WORD),
-        ("wParamH", wintypes.WORD),
+        ("uMsg", _WIN_DWORD),
+        ("wParamL", _WIN_WORD),
+        ("wParamH", _WIN_WORD),
     ]
 
 
@@ -121,7 +136,7 @@ class INPUT_UNION(ctypes.Union):
 
 class INPUT(ctypes.Structure):
     _fields_ = [
-        ("type", wintypes.DWORD),
+        ("type", _WIN_DWORD),
         ("u", INPUT_UNION),
     ]
 

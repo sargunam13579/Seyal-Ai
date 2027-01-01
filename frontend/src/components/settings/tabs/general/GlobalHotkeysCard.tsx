@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Keyboard, RotateCcw, Check } from 'lucide-react';
 import type { HotkeyItem } from './types';
 
@@ -8,6 +8,7 @@ interface GlobalHotkeysCardProps {
   setRecordingId: (id: string | null) => void;
   shortcutToast: string | null;
   setShortcutToast: (msg: string | null) => void;
+  onUpdateShortcut: (id: string, keys: string[]) => void;
   onResetShortcuts: () => void;
 }
 
@@ -17,8 +18,51 @@ export const GlobalHotkeysCard: React.FC<GlobalHotkeysCardProps> = ({
   setRecordingId,
   shortcutToast,
   setShortcutToast,
+  onUpdateShortcut,
   onResetShortcuts,
 }) => {
+  // Real keyboard listener while recording a custom shortcut
+  useEffect(() => {
+    if (!recordingId) return;
+
+    const handleKeyCapture = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.key === 'Escape') {
+        setRecordingId(null);
+        setShortcutToast('Shortcut recording cancelled.');
+        setTimeout(() => setShortcutToast(null), 2500);
+        return;
+      }
+
+      // Wait until a non-modifier main key is pressed
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) {
+        return;
+      }
+
+      const combo: string[] = [];
+      if (e.ctrlKey) combo.push('Ctrl');
+      if (e.altKey) combo.push('Alt');
+      if (e.shiftKey) combo.push('Shift');
+      if (e.metaKey) combo.push('Win');
+
+      const keyLabel =
+        e.key === ' '
+          ? 'Space'
+          : e.key.length === 1
+          ? e.key.toUpperCase()
+          : e.key;
+      combo.push(keyLabel);
+
+      onUpdateShortcut(recordingId, combo);
+      setRecordingId(null);
+    };
+
+    window.addEventListener('keydown', handleKeyCapture, true);
+    return () => window.removeEventListener('keydown', handleKeyCapture, true);
+  }, [recordingId, onUpdateShortcut, setRecordingId, setShortcutToast]);
+
   return (
     <div className="p-5 rounded-2xl bg-slate-900/80 border border-slate-800/80 shadow-sm space-y-4">
       <div className="flex items-center justify-between border-b border-slate-800/80 pb-3">
@@ -29,7 +73,7 @@ export const GlobalHotkeysCard: React.FC<GlobalHotkeysCardProps> = ({
           <div>
             <h3 className="text-sm font-semibold text-slate-100">Keyboard Shortcuts & Hotkeys</h3>
             <p className="text-[11px] text-slate-400">
-              Global and in-app key combinations for lightning-fast voice, vision, and agent control
+              Global and in-app key combinations for fast voice, vision, and agent control
             </p>
           </div>
         </div>
@@ -79,8 +123,7 @@ export const GlobalHotkeysCard: React.FC<GlobalHotkeysCardProps> = ({
                       setRecordingId(null);
                     } else {
                       setRecordingId(sc.id);
-                      setShortcutToast(`Recording mode for "${sc.name}" (Press Esc to cancel)`);
-                      setTimeout(() => setShortcutToast(null), 3000);
+                      setShortcutToast(`Press desired key combo for "${sc.name}" (Esc to cancel)`);
                     }
                   }}
                   className={`ml-1 text-[10px] px-2 py-1 rounded border transition-all cursor-pointer ${
@@ -90,7 +133,7 @@ export const GlobalHotkeysCard: React.FC<GlobalHotkeysCardProps> = ({
                   }`}
                   title="Edit keybinding"
                 >
-                  {isRecording ? 'Listening...' : 'Edit'}
+                  {isRecording ? 'Press keys...' : 'Edit'}
                 </button>
               </div>
             </div>

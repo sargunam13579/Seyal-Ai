@@ -105,9 +105,12 @@ class ScreenAnalyzer:
         else:
             ocr_res = OCRResult(success=True, full_text="")
 
-        # 2. UI element detection
+        # 2. UI element detection (UIA first, visual ONNX detector fallback — no fake mocks)
         elements = self.detector.detect_elements(
-            window_title=cap_res.active_window.title if cap_res.active_window else None
+            window_title=cap_res.active_window.title if cap_res.active_window else None,
+            image=cap_res.image,
+            ocr_blocks=getattr(ocr_res, "blocks", None),
+            allow_mock_fallback=False,
         )
 
         buttons = [e.name for e in elements if e.element_type == UIElementType.BUTTON and e.name]

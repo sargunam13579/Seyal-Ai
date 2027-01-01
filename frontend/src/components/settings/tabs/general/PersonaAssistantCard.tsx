@@ -9,7 +9,9 @@ interface PersonaAssistantCardProps {
   setTargetName: (name: string) => void;
   isChangingName: boolean;
   nameChangeStatus: string | null;
+  pendingRename: string | null;
   onNameChangeRequest: (nameOverride?: string) => void;
+  onConfirmRename: (confirm: boolean) => void;
   settings: GeneralSettings;
   updateSetting: <K extends keyof GeneralSettings>(key: K, value: GeneralSettings[K]) => void;
   renderToggle: (checked: boolean, onChange: (val: boolean) => void) => React.ReactNode;
@@ -21,7 +23,9 @@ export const PersonaAssistantCard: React.FC<PersonaAssistantCardProps> = ({
   setTargetName,
   isChangingName,
   nameChangeStatus,
+  pendingRename,
   onNameChangeRequest,
+  onConfirmRename,
   settings,
   updateSetting,
   renderToggle,
@@ -118,9 +122,31 @@ export const PersonaAssistantCard: React.FC<PersonaAssistantCardProps> = ({
             </button>
           </div>
           {nameChangeStatus && (
-            <div className="p-3 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono mt-2 flex items-center gap-2">
-              <Info className="w-4 h-4 text-cyan-400 shrink-0" />
-              <span>{nameChangeStatus}</span>
+            <div className="p-3 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-xs font-mono mt-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span>{nameChangeStatus}</span>
+              </div>
+              {pendingRename && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isChangingName}
+                    onClick={() => onConfirmRename(true)}
+                    className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-sans font-semibold cursor-pointer"
+                  >
+                    Confirm "{pendingRename}"
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isChangingName}
+                    onClick={() => onConfirmRename(false)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-sans cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

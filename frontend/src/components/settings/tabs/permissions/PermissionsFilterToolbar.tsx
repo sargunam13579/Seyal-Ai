@@ -27,10 +27,10 @@ export const PermissionsFilterToolbar: React.FC<PermissionsFilterToolbarProps> =
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
         {[
           { id: 'all', label: `All (${PERMISSION_CONFIGS.length})` },
-          { id: 'media', label: 'Sensors (3)' },
-          { id: 'os', label: 'OS & Input (5)' },
-          { id: 'exec', label: 'Code & Terminal (3)' },
-          { id: 'system', label: 'Storage & Devices (5)' },
+          { id: 'media', label: `Sensors (${PERMISSION_CONFIGS.filter((c) => c.category === 'media').length})` },
+          { id: 'os', label: `OS & Input (${PERMISSION_CONFIGS.filter((c) => c.category === 'os').length})` },
+          { id: 'exec', label: `Code & Terminal (${PERMISSION_CONFIGS.filter((c) => c.category === 'exec').length})` },
+          { id: 'system', label: `Storage & Devices (${PERMISSION_CONFIGS.filter((c) => c.category === 'system').length})` },
         ].map((cat) => (
           <button
             key={cat.id}

@@ -101,6 +101,10 @@ class ScreenObservation:
     detected_elements: list[dict[str, Any]] = field(default_factory=list)
     ocr_text_snippets: list[str] = field(default_factory=list)
     timestamp: float = 0.0
+    blocked: bool = False
+    error: str | None = None
+    masked_regions_count: int = 0
+    image_mime: str = "image/png"
 
 
 @dataclass

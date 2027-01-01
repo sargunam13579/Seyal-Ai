@@ -1,0 +1,5 @@
+# Local development overrides (used only when SEYAL_AI_ENV=development).
+# Production and default SecuritySettings() keep allow_dev_auth_bypass = false.
+
+[security]
+allow_dev_auth_bypass = true

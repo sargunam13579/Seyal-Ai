@@ -9,7 +9,10 @@ import re
 import sys
 from typing import TYPE_CHECKING, Any
 
-from seyal_ai.agents.computer_use.shortcuts import resolve_universal_shortcut
+from seyal_ai.agents.computer_use.shortcuts import (
+    detect_fast_shortcut,
+    resolve_universal_shortcut,
+)
 from seyal_ai.llm.providers.base import LLMMessage, ModelTier
 from seyal_ai.utils.logging import get_logger
 
@@ -49,15 +52,23 @@ class IntentClassifierMixin:
         if lower_clean in emergency_stops or any(lower_goal.startswith(s) for s in ("stop ", "cancel ", "niruthu ")):
             return "CONTROL"
 
+        # 1.5. Unified Autonomous Tool Goal Routing (vision, docs, browser, 3D, phone, reminders/persona)
+        try:
+            from seyal_ai.core.orchestrator import is_autonomous_tool_goal
+
+            if is_autonomous_tool_goal(goal):
+                return "TASK"
+        except Exception as auto_err:
+            log.debug("Autonomous tool goal classification notice: %s", auto_err)
+
         # 2. Fast 0ms Structural & OS Action Routing (Single-Pass Acceleration)
         # Check if direct application launch:
         if self._detect_simple_app_launch(goal):
             return "TASK"
 
-        # Check if hardware / universal keyboard shortcut:
+        # Tier 1 fast 0ms regex shortcut check (no network / no LLM)
         try:
-            resolve_fn = _get_agent_attr("resolve_universal_shortcut", resolve_universal_shortcut)
-            if await resolve_fn(goal, router=self._router):
+            if detect_fast_shortcut(goal):
                 return "TASK"
         except Exception:
             pass
@@ -80,6 +91,29 @@ class IntentClassifierMixin:
             "kadhai ", "write a ", "generate a ", "translate ", "code ", "solve ", "give me "
         )):
             return "CHAT"
+
+        # 2.5. Local ONNX Intent Router (0.2ms, 100% offline multilingual routing)
+        # Runs BEFORE Tier 2 cloud shortcut classifier so casual chat skips 1.5s cloud call!
+        try:
+            from seyal_ai.models import get_intent_router
+
+            local_router = get_intent_router()
+            if local_router is not None:
+                pred = local_router.predict(goal)
+                route = str(pred.get("route_intent", "")).upper()
+                conf = float(pred.get("route_confidence", 0.0))
+                if conf >= 0.72 and route in ("CONTROL", "TASK", "CHAT"):
+                    return route
+        except Exception as local_err:
+            log.debug("Local ONNX intent router notice: %s", local_err)
+
+        # 2.75. Check universal semantic shortcut ONLY when local router was uncertain
+        try:
+            resolve_fn = _get_agent_attr("resolve_universal_shortcut", resolve_universal_shortcut)
+            if await resolve_fn(goal, router=self._router):
+                return "TASK"
+        except Exception:
+            pass
 
         # 3. Universal Fast LLM Intent Classifier for edge-case ambiguity
         try:

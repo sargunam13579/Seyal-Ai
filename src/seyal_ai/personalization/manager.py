@@ -1,9 +1,9 @@
 """
 Seyal AI Personalization Manager.
 
-Manages user communication tone, custom instructions, and behavioral preferences.
-Persists configuration to disk (~/.seyal_ai/personalization.json) and injects
-tailored prompt directives directly into the Seyal AI Brain reasoning context.
+Manages user communication tone, custom instructions, proactivity, language mirroring,
+and code verbosity preferences. Persists configuration to disk (`personalization.json`)
+and injects tailored prompt directives into both SeyalAiBrain and ConversationalComputerUseAgent.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ from pydantic.alias_generators import to_camel
 from seyal_ai.utils.logging import get_logger
 
 log = get_logger("personalization.manager")
+
+VALID_TONES = ("action", "executive", "copilot", "mentor")
 
 
 class PersonalizationConfig(BaseModel):
@@ -76,21 +78,37 @@ class PersonalizationManager:
 
     def __init__(self, storage_path: Path | str | None = None) -> None:
         if storage_path is not None:
-            self._storage_path = Path(storage_path)
+            self._storage_path = Path(storage_path).resolve()
         else:
-            self._storage_path = Path.home() / ".seyal_ai" / "personalization.json"
+            self._storage_path = (Path.home() / ".seyal_ai" / "personalization.json").resolve()
 
+        self._last_mtime: float = 0.0
         self._config = self._load()
 
     @property
+    def storage_path(self) -> Path:
+        return self._storage_path
+
+    @property
     def config(self) -> PersonalizationConfig:
+        self._sync_if_modified()
         return self._config
+
+    def _sync_if_modified(self) -> None:
+        try:
+            if self._storage_path.exists():
+                mtime = self._storage_path.stat().st_mtime
+                if mtime != self._last_mtime:
+                    self._config = self._load()
+        except OSError:
+            pass
 
     def _load(self) -> PersonalizationConfig:
         """Load personalization configuration from disk or initialize defaults."""
         if self._storage_path.exists():
             try:
                 data = json.loads(self._storage_path.read_text(encoding="utf-8"))
+                self._last_mtime = self._storage_path.stat().st_mtime
                 return PersonalizationConfig(**data)
             except Exception as err:
                 log.warning("Could not read personalization config from %s: %s", self._storage_path, err)
@@ -107,23 +125,28 @@ class PersonalizationManager:
                 json.dumps(cfg.model_dump(by_alias=True), indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )
+            self._last_mtime = self._storage_path.stat().st_mtime
         except Exception as err:
             log.error("Failed to save personalization config to %s: %s", self._storage_path, err)
 
     def get_config(self) -> PersonalizationConfig:
+        self._sync_if_modified()
         return self._config
 
     def update_config(self, new_config: PersonalizationConfig | dict[str, Any]) -> PersonalizationConfig:
-        if isinstance(new_config, dict):
-            self._config = PersonalizationConfig(**new_config)
-        else:
-            self._config = new_config
+        cfg = PersonalizationConfig(**new_config) if isinstance(new_config, dict) else new_config
+        tone = (cfg.communication_tone or "action").strip().lower()
+        if tone not in VALID_TONES:
+            raise ValueError(f"Unsupported communicationTone '{cfg.communication_tone}'. Valid: {', '.join(VALID_TONES)}")
+        cfg.communication_tone = tone
+        self._config = cfg
         self._save(self._config)
         log.info("Updated personalization config: tone=%s", self._config.communication_tone)
         return self._config
 
     def get_system_prompt_snippet(self) -> str:
-        """Generate tailored prompt directives to inject into system prompt."""
+        """Generate tailored prompt directives covering all personalization toggles and instructions."""
+        self._sync_if_modified()
         parts: list[str] = []
 
         # 1. Communication tone directive
@@ -131,7 +154,31 @@ class PersonalizationManager:
         directive = TONE_DIRECTIVES.get(tone, TONE_DIRECTIVES["action"])
         parts.append(directive)
 
-        # 2. Output preference (concise code only)
+        # 2. Proactive follow-up suggestions directive
+        if self._config.proactive_suggestions:
+            parts.append(
+                "## Proactivity: Enabled\n"
+                "- After completing a task, optionally offer one concise, high-value next step or shortcut."
+            )
+        else:
+            parts.append(
+                "## Proactivity: Disabled\n"
+                "- Answer or execute strictly what was asked. Do NOT append unsolicited follow-up suggestions."
+            )
+
+        # 3. Language mirroring directive
+        if self._config.language_auto_switching:
+            parts.append(
+                "## Language Adaptation: Dynamic Mirroring Enabled\n"
+                "- Automatically mirror the language and dialect (English, Tamil, Tanglish, etc.) used in the user's latest message."
+            )
+        else:
+            parts.append(
+                "## Language Adaptation: Fixed Primary Language\n"
+                "- Do NOT dynamically switch languages mid-conversation; stick consistently to the user's configured primary language."
+            )
+
+        # 4. Output preference (concise code only)
         if self._config.concise_code_only:
             parts.append(
                 "## Output Rule: Concise Code Only\n"
@@ -139,7 +186,7 @@ class PersonalizationManager:
                 "- Keep explanations to the absolute minimum necessary."
             )
 
-        # 3. Custom Instructions
+        # 5. Custom Instructions
         custom = self._config.custom_instructions.strip()
         if custom:
             parts.append(
@@ -150,10 +197,22 @@ class PersonalizationManager:
 
 
 _singleton_manager: PersonalizationManager | None = None
+_managers_by_path: dict[Path, PersonalizationManager] = {}
 
 
-def get_personalization_manager() -> PersonalizationManager:
+def get_personalization_manager(
+    storage_path: Path | str | None = None,
+) -> PersonalizationManager:
     global _singleton_manager
-    if _singleton_manager is None:
-        _singleton_manager = PersonalizationManager()
-    return _singleton_manager
+    target_path = (
+        Path(storage_path).resolve()
+        if storage_path is not None
+        else (Path.home() / ".seyal_ai" / "personalization.json").resolve()
+    )
+    mgr = _managers_by_path.get(target_path)
+    if mgr is None:
+        mgr = PersonalizationManager(storage_path=target_path)
+        _managers_by_path[target_path] = mgr
+    if storage_path is None:
+        _singleton_manager = mgr
+    return mgr

@@ -332,6 +332,10 @@ class LaptopAwarenessService:
             "system_info": system_info,
         }
 
+        # Refresh in-memory RAM cache immediately so subsequent cached reads never return stale data
+        self._ram_cache = result
+        self._ram_cache_time = time.time()
+
         # Cache locally
         try:
             with open(AWARENESS_CACHE_FILE, "w", encoding="utf-8") as f:

@@ -4,6 +4,7 @@ import type { SecuritySettings } from './types';
 
 interface DeviceAccessControlCardProps {
   securitySettings: SecuritySettings;
+  pinConfigured: boolean;
   pinChangeInput: string;
   showPin: boolean;
   setPinChangeInput: (val: string) => void;
@@ -14,6 +15,7 @@ interface DeviceAccessControlCardProps {
 
 export const DeviceAccessControlCard: React.FC<DeviceAccessControlCardProps> = ({
   securitySettings,
+  pinConfigured,
   pinChangeInput,
   showPin,
   setPinChangeInput,
@@ -72,13 +74,19 @@ export const DeviceAccessControlCard: React.FC<DeviceAccessControlCardProps> = (
                   maxLength={6}
                   value={pinChangeInput}
                   onChange={(e) => setPinChangeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      onUpdatePin();
+                    }
+                  }}
                   placeholder="Set new 4-6 digit PIN"
                   className="w-52 bg-slate-900 border border-slate-700/80 focus:border-cyan-500 rounded-xl pl-3 pr-8 py-1.5 text-xs text-slate-100 font-mono placeholder-slate-500 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPin(!showPin)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 cursor-pointer"
                 >
                   {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
@@ -88,10 +96,16 @@ export const DeviceAccessControlCard: React.FC<DeviceAccessControlCardProps> = (
                 onClick={onUpdatePin}
                 className="px-3.5 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 text-xs font-semibold transition-all cursor-pointer"
               >
-                Update PIN
+                {pinConfigured ? 'Update PIN' : 'Save PIN'}
               </button>
-              <span className="text-[11px] font-mono text-slate-500">
-                Current: •••• (Active)
+              <span
+                className={`text-[11px] font-mono ${
+                  pinConfigured ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              >
+                {pinConfigured
+                  ? 'Current: •••• (Configured in SecretVault)'
+                  : 'Not set yet — enter 4–6 digits & click Save PIN'}
               </span>
             </div>
           )}

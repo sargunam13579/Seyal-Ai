@@ -56,18 +56,41 @@ class SeyalAiBrain:
     ) -> None:
         self._settings = settings or get_settings()
         self._identity = identity or IdentityManager()
-        self._confirmation = ConfirmationManager()
+        from seyal_ai.platform.security.guardrails import get_safety_guardrails
+
+        safety_storage = self._settings.resolved_data_dir / "safety.json"
+        self._safety_guardrails = get_safety_guardrails(storage_path=safety_storage)
+        self._confirmation = ConfirmationManager(
+            default_timeout=float(self._safety_guardrails.settings.confirmation_timeout_sec)
+        )
 
         self._router = ModelRouter(self._settings)
         self._registry = ToolRegistry()
         self._context = ContextManager(
             max_turns=self._settings.memory.working_memory_max_turns,
+            knowledge_hub_path=self._settings.resolved_data_dir / "user_knowledge_hub.json",
         )
         self._contexts: dict[str, ContextManager] = {}
         self._context_locks: dict[str, asyncio.Lock] = {}
+        from seyal_ai.accessibility.audio_feedback import AudioFeedbackManager
+        from seyal_ai.accessibility.custom_commands import CustomCommandManager
+        from seyal_ai.devices.manager import get_device_manager
+        from seyal_ai.memory.manager import get_memory_manager
+        from seyal_ai.planning.manager import TaskManager
+        from seyal_ai.platform.security.permissions import get_permission_engine
+        from seyal_ai.reliability.connection_recovery import ConnectionRecoveryManager
+        from seyal_ai.reliability.offline import OfflineModeManager
+        from seyal_ai.security.pairing import DevicePairingManager
+
+        perm_storage = self._settings.resolved_data_dir / "permissions.json"
+        self._permission_engine = get_permission_engine(storage_path=perm_storage)
+        self._permissions = self._permission_engine.scope_manager
         self._executor = ToolExecutor(
             registry=self._registry,
             max_retries=self._settings.llm.max_retries,
+            confirm_callback=self._confirm_tool_execution,
+            permission_engine=self._permission_engine,
+            safety_guardrails=self._safety_guardrails,
         )
         self._orchestrator = Orchestrator(
             router=self._router,
@@ -75,25 +98,15 @@ class SeyalAiBrain:
             executor=self._executor,
             context=self._context,
         )
-        from seyal_ai.accessibility.audio_feedback import AudioFeedbackManager
-        from seyal_ai.accessibility.custom_commands import CustomCommandManager
-        from seyal_ai.devices.manager import UnifiedDeviceManager
-        from seyal_ai.memory.manager import MemoryManager
-        from seyal_ai.planning.manager import TaskManager
-        from seyal_ai.reliability.connection_recovery import ConnectionRecoveryManager
-        from seyal_ai.reliability.offline import OfflineModeManager
-        from seyal_ai.security.pairing import DevicePairingManager
-        from seyal_ai.security.permissions import PermissionScopeManager
 
-        self._memory = MemoryManager()
-        self._devices = UnifiedDeviceManager()
+        self._memory = get_memory_manager()
+        self._devices = get_device_manager()
         self._task_manager = TaskManager(
             router=self._router,
             registry=self._registry,
             tool_executor=self._executor,
             confirmation_manager=self._confirmation,
         )
-        self._permissions = PermissionScopeManager()
         self._pairing = DevicePairingManager()
         self._custom_commands = CustomCommandManager()
         self._audio_feedback = AudioFeedbackManager()
@@ -101,7 +114,9 @@ class SeyalAiBrain:
         self._recovery = ConnectionRecoveryManager()
         from seyal_ai.personalization import get_personalization_manager
 
-        self._personalization = get_personalization_manager()
+        self._personalization = get_personalization_manager(
+            storage_path=self._settings.resolved_data_dir / "personalization.json"
+        )
 
         self._initialized = False
         self._voice_pipeline: Any | None = None
@@ -112,6 +127,7 @@ class SeyalAiBrain:
             router=self._router,
             confirmation=self._confirmation,
             settings=self._settings,
+            orchestrator=self._orchestrator,
         )
 
     async def initialize(self) -> None:
@@ -148,8 +164,23 @@ class SeyalAiBrain:
         )
 
     def _refresh_system_prompt(self) -> None:
-        """Update the system prompt with current identity, available tools, and personalization."""
+        """Update the system prompt with current identity, available tools, persona hub, and personalization."""
         personalization_snippet = self._personalization.get_system_prompt_snippet()
+        try:
+            from seyal_ai.services.user_knowledge_service import get_user_knowledge_service
+
+            hub_svc = get_user_knowledge_service(
+                storage_path=self._settings.resolved_data_dir / "user_knowledge_hub.json"
+            )
+            persona_snippet = hub_svc.build_persona_prompt_snippet(max_chars=700)
+            if persona_snippet:
+                personalization_snippet = (
+                    f"{personalization_snippet}\n\n{persona_snippet}".strip()
+                    if personalization_snippet
+                    else persona_snippet
+                )
+        except Exception as hub_err:
+            log.debug("Persona snippet refresh notice: %s", hub_err)
         system_prompt = build_system_prompt(
             available_tools=self._registry.tool_names,
             user_name=self._identity.user_name,
@@ -169,43 +200,21 @@ class SeyalAiBrain:
         return self._context_locks[key]
 
     async def get_or_hydrate_context(self, conversation_id: str | None = None) -> ContextManager:
-        """Get the ContextManager for the given conversation_id, or hydrate it from
-        the database if this is a restored session or cache miss.
-        """
+        """Get or initialize the temporary In-RAM session window for conversation_id."""
         if not conversation_id:
             return self._context
 
         if conversation_id in self._contexts:
             return self._contexts[conversation_id]
 
-        # Create isolated context for this conversation
+        # Pure in-RAM temporary session context (conversations are never persisted to disk/DB)
         ctx = ContextManager(
             max_turns=self._settings.memory.working_memory_max_turns,
+            knowledge_hub_path=self._settings.resolved_data_dir / "user_knowledge_hub.json",
         )
         ctx.set_system_prompt(self._context.system_prompt)
 
-        # Hydrate historical messages from the database
-        try:
-            from seyal_ai.database.engine import get_session
-            from seyal_ai.database.repositories.conversation import ConversationRepository
-
-            async with get_session() as session:
-                repo = ConversationRepository(session)
-                history = await repo.get_messages(conversation_id, limit=20)
-                for msg in history:
-                    if msg.role == "user":
-                        ctx.add_user_message(msg.content or "")
-                    elif msg.role == "assistant":
-                        ctx.add_assistant_message(msg.content or "")
-                log.info(
-                    "Hydrated conversation '%s' with %d historical message(s) from database.",
-                    conversation_id,
-                    len(history),
-                )
-        except Exception as err:
-            log.warning("Notice during conversation hydration for '%s': %s", conversation_id, err)
-
-        # Maintain bounded cache (prune if > 50 cached conversations)
+        # Maintain bounded cache (prune oldest if > 50 active in-RAM sessions)
         if len(self._contexts) > 50:
             oldest_key = next(iter(self._contexts))
             del self._contexts[oldest_key]
@@ -224,6 +233,7 @@ class SeyalAiBrain:
             self._laptop_agent = LaptopAgent(
                 settings=self._settings,
                 confirmation=self._confirmation,
+                permission_engine=self._permission_engine,
             )
             log.info("Registered %d laptop tools and created LaptopAgent", len(laptop_tools))
         else:
@@ -287,8 +297,35 @@ class SeyalAiBrain:
             log.info("Expanded custom command '%s' into %d action(s)", clean_input, len(expanded))
             clean_input = expanded[0] if len(expanded) == 1 else "; ".join(expanded)
 
-        # Step 3: Check if offline / offline-capable command
-        if (self._offline.force_offline or not self._router.has_providers) and self._offline.can_handle_locally(clean_input):
+        # Step 3: Check if offline OR high-confidence instant local hardware/status command
+        instant_local_ok = False
+        if self._offline.can_handle_locally(clean_input):
+            if self._offline.force_offline or not self._router.has_providers:
+                instant_local_ok = True
+            else:
+                try:
+                    from seyal_ai.models import get_intent_router
+
+                    lr = get_intent_router()
+                    if lr is not None:
+                        pred = lr.predict(clean_input)
+                        fast_act = str(pred.get("fast_action", ""))
+                        if (
+                            float(pred.get("route_confidence", 0.0)) >= 0.88
+                            and float(pred.get("fast_action_confidence", 0.0)) >= 0.88
+                            and fast_act in {
+                                "volume_up",
+                                "volume_down",
+                                "volume_mute",
+                                "battery_status",
+                                "system_status",
+                            }
+                        ):
+                            instant_local_ok = True
+                except Exception:
+                    pass
+
+        if instant_local_ok:
             local_res = await self._offline.execute_offline_command(clean_input)
             if local_res.success:
                 self._audio_feedback.on_success()
@@ -313,7 +350,15 @@ class SeyalAiBrain:
         # Step 7: Check if input is a multi-step task goal (only if tools allowed)
         if allow_tools and self._task_manager.is_multi_step_goal(clean_input):
             log.info("Detected multi-step goal, routing to TaskManager")
-            task_result = await self._task_manager.run_goal(clean_input)
+            lock = self.get_conversation_lock(conversation_id)
+            async with lock:
+                active_ctx = await self.get_or_hydrate_context(conversation_id)
+                active_ctx.add_user_message(clean_input)
+                task_result = await self._task_manager.run_goal(
+                    clean_input,
+                    context={"conversation_id": conversation_id} if conversation_id else None,
+                )
+                active_ctx.add_assistant_message(task_result.final_output)
             if self._settings.ui.show_thinking and task_result.plan_id:
                 active_p = self._task_manager.get_task(task_result.plan_id)
                 if active_p:
@@ -377,6 +422,22 @@ class SeyalAiBrain:
             await self.initialize()
 
         clean_input = user_input.strip()
+
+        # Support offline local commands, confirmations, and multi-step goals in stream mode too
+        if (
+            self._confirmation.has_pending
+            or ((self._offline.force_offline or not self._router.has_providers) and self._offline.can_handle_locally(clean_input))
+            or (allow_tools and self._task_manager.is_multi_step_goal(clean_input))
+        ):
+            result_text = await self.process(
+                user_input=clean_input,
+                allow_tools=allow_tools,
+                conversation_id=conversation_id,
+            )
+            if result_text:
+                yield result_text
+            return
+
         tier = self._classify_tier(clean_input)
 
         lock = self.get_conversation_lock(conversation_id)
@@ -411,6 +472,34 @@ class SeyalAiBrain:
                 context=active_ctx,
             ):
                 yield chunk
+
+    async def _confirm_tool_execution(
+        self,
+        tool_name: str,
+        parameters: dict[str, Any],
+        risk_level: str,
+    ) -> bool:
+        """Create a pending confirmation prompt for high-risk tools rather than auto-approving."""
+        prompt_msg = (
+            f"Confirmation required before executing '{tool_name}' (risk={risk_level}). "
+            "Reply 'Yes' to confirm or 'No' to cancel."
+        )
+
+        async def _execute_confirmed(payload: dict[str, Any]) -> str:
+            res = await self._executor.execute(
+                tool_name=payload["tool_name"],
+                parameters=payload["parameters"],
+                skip_confirmation=True,
+            )
+            return res.output if res.success else (res.error or f"Tool '{payload['tool_name']}' failed.")
+
+        self._confirmation.create_confirmation(
+            action=ConfirmationAction.EXECUTE_TOOL,
+            prompt_message=prompt_msg,
+            payload={"tool_name": tool_name, "parameters": parameters},
+            on_confirm=_execute_confirmed,
+        )
+        return False
 
     def request_name_change(self, target_name: str) -> str:
         """Initiate a name change request requiring user confirmation.
@@ -462,6 +551,8 @@ class SeyalAiBrain:
             self._context.clear()
             self._contexts.clear()
         self._orchestrator.reset()
+        if self._computer_use_agent is not None:
+            self._computer_use_agent.reset_session()
         log.info("Conversation reset (conversation_id=%s)", conversation_id)
 
     # --- Voice Pipeline (Phase 2) ---

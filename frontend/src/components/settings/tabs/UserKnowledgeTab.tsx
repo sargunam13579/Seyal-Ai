@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Brain,
   Clock,
@@ -7,6 +7,7 @@ import {
   X,
   BookOpen,
   Sparkles,
+  AlertTriangle,
   Search,
   Download,
 } from 'lucide-react';
@@ -19,7 +20,7 @@ import {
 
 export const UserKnowledgeTab: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<'knowledge' | 'reminders' | 'rules'>('knowledge');
-  const [, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -47,105 +48,176 @@ export const UserKnowledgeTab: React.FC = () => {
   const [isAddingRule, setIsAddingRule] = useState(false);
 
   // Notification / Toast banner
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3500);
-  };
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' | 'info' = 'info', durationMs = 3500) => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      setToast({ type, message });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast(null);
+        toastTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
-  const loadData = async (silent = false) => {
-    if (!silent) setIsLoading(true);
-    else setIsRefreshing(true);
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!silent) setIsLoading(true);
+      else setIsRefreshing(true);
 
-    try {
-      const hub = await api.getUserHub();
-      setKnowledge(hub.user_knowledge || {});
-      setReminders(hub.one_time_reminders || []);
-      setStandingRules(hub.standing_rules || {});
-    } catch (err: any) {
-      console.error('Failed to load user hub data:', err);
-      showToast('⚠️ Could not connect to Knowledge backend service');
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  };
+      try {
+        const hub = await api.getUserHub();
+        setKnowledge(hub?.user_knowledge || {});
+        setReminders(Array.isArray(hub?.one_time_reminders) ? hub.one_time_reminders : []);
+        setStandingRules(hub?.standing_rules || {});
+      } catch (err: any) {
+        console.error('Failed to load user hub data:', err);
+        showToast(
+          `Could not connect to Knowledge backend service: ${err?.response?.data?.detail || err?.message || err}`,
+          'error',
+          4500
+        );
+      } finally {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
-    loadData();
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const hub = await api.getUserHub();
+        if (!active) return;
+        setKnowledge(hub?.user_knowledge || {});
+        setReminders(Array.isArray(hub?.one_time_reminders) ? hub.one_time_reminders : []);
+        setStandingRules(hub?.standing_rules || {});
+      } catch (err: any) {
+        console.error('Failed to load user hub data:', err);
+        if (active) {
+          showToast(
+            `Could not connect to Knowledge backend service: ${err?.response?.data?.detail || err?.message || err}`,
+            'error',
+            4500
+          );
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+    };
+  }, [showToast]);
 
   // --- Handlers: User Knowledge ---
   const handleSaveKnowledge = async () => {
-    if (!newKey.trim() || !newValue.trim()) return;
+    const k = newKey.trim();
+    const v = newValue.trim();
+    if (!k || !v) return;
     try {
-      const updated = await api.setUserKnowledgeItem(newKey.trim(), newValue.trim());
-      setKnowledge(updated);
+      const updated = await api.setUserKnowledgeItem(k, v);
+      setKnowledge(updated || {});
       setNewKey('');
       setNewValue('');
       setIsAddingField(false);
-      showToast(`Saved "${newKey}" to your Knowledge Vault ✨`);
+      showToast(`Saved "${k}" to your Knowledge Vault`, 'success');
     } catch (err: any) {
-      showToast(`Failed to save: ${err.message}`);
+      showToast(`Failed to save: ${err?.response?.data?.detail || err?.message || err}`, 'error');
     }
   };
 
   const handleUpdateKnowledge = async (key: string) => {
-    if (!editValue.trim()) return;
+    const v = editValue.trim();
+    if (!v) return;
     try {
-      const updated = await api.setUserKnowledgeItem(key, editValue.trim());
-      setKnowledge(updated);
+      const updated = await api.setUserKnowledgeItem(key, v);
+      setKnowledge(updated || {});
       setEditingKey(null);
-      showToast(`Updated "${key}" successfully.`);
+      showToast(`Updated "${key}" successfully.`, 'success');
     } catch (err: any) {
-      showToast(`Update failed: ${err.message}`);
+      showToast(`Update failed: ${err?.response?.data?.detail || err?.message || err}`, 'error');
     }
   };
 
   const handleDeleteKnowledge = async (key: string) => {
     try {
       const updated = await api.deleteUserKnowledgeItem(key);
-      setKnowledge(updated);
-      showToast(`Deleted "${key}" from vault.`);
+      setKnowledge(updated || {});
+      showToast(`Deleted "${key}" from vault.`, 'info');
     } catch (err: any) {
-      showToast(`Delete failed: ${err.message}`);
+      showToast(`Delete failed: ${err?.response?.data?.detail || err?.message || err}`, 'error');
     }
   };
 
-  const handleCopyValue = (k: string, v: string) => {
-    navigator.clipboard.writeText(v);
-    setCopiedKey(k);
-    setTimeout(() => setCopiedKey(null), 2000);
-    showToast(`Copied "${k}" to clipboard!`);
+  const handleCopyValue = async (k: string, v: string) => {
+    try {
+      await navigator.clipboard.writeText(String(v));
+      setCopiedKey(k);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        setCopiedKey(null);
+        copiedTimerRef.current = null;
+      }, 2000);
+      showToast(`Copied "${k}" to clipboard.`, 'success', 2200);
+    } catch {
+      showToast('Clipboard access denied by browser.', 'error', 3000);
+    }
   };
 
   // --- Handlers: Reminders ---
   const handleAddReminder = async () => {
-    if (!newReminderTitle.trim()) return;
+    const title = newReminderTitle.trim();
+    if (!title) return;
     try {
-      const title = newReminderTitle.trim();
       const targetTime = newReminderTime.trim() || undefined;
       const notes = newReminderNotes.trim() || undefined;
       const res = await api.addReminder(title, targetTime, notes);
-      setReminders(res.one_time_reminders || []);
+      if (Array.isArray(res?.one_time_reminders)) {
+        setReminders(res.one_time_reminders);
+      } else if (res?.id) {
+        setReminders((prev) => [...prev, res]);
+      } else {
+        await loadData(true);
+      }
       setNewReminderTitle('');
       setNewReminderTime('');
       setNewReminderNotes('');
       setIsAddingReminder(false);
-      showToast(`Armed reminder: "${title}" ⏰`);
+      showToast(`Armed reminder: "${title}"`, 'success');
     } catch (err: any) {
-      showToast(`Failed to add reminder: ${err.message}`);
+      showToast(
+        `Failed to add reminder: ${err?.response?.data?.detail || err?.message || err}`,
+        'error'
+      );
     }
   };
 
   const handleCompleteReminder = async (id: string, title?: string) => {
     try {
       const res = await api.completeAndRemoveReminder(id);
-      setReminders(res.one_time_reminders || []);
-      showToast(`Completed reminder: "${title || id}" ✨`);
+      if (Array.isArray(res?.one_time_reminders)) {
+        setReminders(res.one_time_reminders);
+      } else {
+        setReminders((prev) => prev.filter((r) => r.id !== id));
+      }
+      showToast(`Completed & cleared reminder: "${title || id}"`, 'success');
     } catch (err: any) {
-      showToast(`Dismiss error: ${err.message}`);
+      showToast(
+        `Dismiss error: ${err?.response?.data?.detail || err?.message || err}`,
+        'error'
+      );
     }
   };
 
@@ -159,51 +231,81 @@ export const UserKnowledgeTab: React.FC = () => {
         trigger_type: template.trigger_type,
         active: true,
       });
-      setStandingRules(res.standing_rules || {});
-      showToast(`Standing Rule "${template.title}" activated! 🛡️`);
+      if (res?.standing_rules && typeof res.standing_rules === 'object') {
+        setStandingRules(res.standing_rules);
+      } else {
+        setStandingRules((prev) => ({ ...prev, [template.id]: res?.rule || res }));
+      }
+      showToast(`Standing Rule "${template.title}" activated!`, 'success');
     } catch (err: any) {
-      showToast(`Failed to apply template: ${err.message}`);
+      showToast(
+        `Failed to apply template: ${err?.response?.data?.detail || err?.message || err}`,
+        'error'
+      );
     }
   };
 
   const handleAddRule = async () => {
-    if (!newRuleTitle.trim()) return;
+    const title = newRuleTitle.trim();
+    if (!title) return;
     const ruleId = `rule_${Date.now()}`;
     try {
       const res = await api.addOrUpdateStandingRule({
         id: ruleId,
-        title: newRuleTitle.trim(),
+        title,
         description: newRuleDesc.trim(),
         trigger_type: newRuleTrigger,
         active: true,
       });
-      setStandingRules(res.standing_rules || {});
+      if (res?.standing_rules && typeof res.standing_rules === 'object') {
+        setStandingRules(res.standing_rules);
+      } else {
+        setStandingRules((prev) => ({ ...prev, [ruleId]: res?.rule || res }));
+      }
       setNewRuleTitle('');
       setNewRuleDesc('');
       setIsAddingRule(false);
-      showToast(`Rule "${newRuleTitle}" registered successfully.`);
+      showToast(`Rule "${title}" registered successfully.`, 'success');
     } catch (err: any) {
-      showToast(`Failed to register rule: ${err.message}`);
+      showToast(
+        `Failed to register rule: ${err?.response?.data?.detail || err?.message || err}`,
+        'error'
+      );
     }
   };
 
   const handleToggleRule = async (ruleId: string, currentActive: boolean) => {
     try {
       const res = await api.toggleStandingRule(ruleId, !currentActive);
-      setStandingRules(res.standing_rules || {});
-      showToast(`Rule ${!currentActive ? 'enabled' : 'disabled'}.`);
+      if (res?.standing_rules && typeof res.standing_rules === 'object') {
+        setStandingRules(res.standing_rules);
+      } else {
+        setStandingRules((prev) => ({
+          ...prev,
+          [ruleId]: { ...prev[ruleId], active: !currentActive },
+        }));
+      }
+      showToast(`Rule ${!currentActive ? 'enabled' : 'paused'}.`, 'info');
     } catch (err: any) {
-      showToast(`Toggle error: ${err.message}`);
+      showToast(`Toggle error: ${err?.response?.data?.detail || err?.message || err}`, 'error');
     }
   };
 
   const handleDeleteRule = async (ruleId: string) => {
     try {
       const res = await api.deleteStandingRule(ruleId);
-      setStandingRules(res.standing_rules || {});
-      showToast('Standing rule removed.');
+      if (res?.standing_rules && typeof res.standing_rules === 'object') {
+        setStandingRules(res.standing_rules);
+      } else {
+        setStandingRules((prev) => {
+          const next = { ...prev };
+          delete next[ruleId];
+          return next;
+        });
+      }
+      showToast('Standing rule removed.', 'info');
     } catch (err: any) {
-      showToast(`Delete error: ${err.message}`);
+      showToast(`Delete error: ${err?.response?.data?.detail || err?.message || err}`, 'error');
     }
   };
 
@@ -221,7 +323,7 @@ export const UserKnowledgeTab: React.FC = () => {
     a.download = `seyal-knowledge-vault-${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Knowledge Vault JSON exported successfully!');
+    showToast('Knowledge Vault JSON exported successfully!', 'success');
   };
 
   // Filtered Knowledge
@@ -229,7 +331,9 @@ export const UserKnowledgeTab: React.FC = () => {
     const q = searchQuery.toLowerCase().trim();
     const entries = Object.entries(knowledge);
     if (!q) return entries;
-    return entries.filter(([k, v]) => k.toLowerCase().includes(q) || v.toLowerCase().includes(q));
+    return entries.filter(
+      ([k, v]) => k.toLowerCase().includes(q) || String(v ?? '').toLowerCase().includes(q)
+    );
   }, [knowledge, searchQuery]);
 
   // Filtered Reminders
@@ -238,9 +342,9 @@ export const UserKnowledgeTab: React.FC = () => {
     if (!q) return reminders;
     return reminders.filter(
       (r) =>
-        r.title?.toLowerCase().includes(q) ||
-        r.notes?.toLowerCase().includes(q) ||
-        r.target_time?.toLowerCase().includes(q)
+        String(r.title || '').toLowerCase().includes(q) ||
+        String(r.notes || '').toLowerCase().includes(q) ||
+        String(r.target_time || '').toLowerCase().includes(q)
     );
   }, [reminders, searchQuery]);
 
@@ -251,15 +355,15 @@ export const UserKnowledgeTab: React.FC = () => {
     return Object.entries(standingRules).filter(
       ([id, r]) =>
         id.toLowerCase().includes(q) ||
-        r.title?.toLowerCase().includes(q) ||
-        r.description?.toLowerCase().includes(q)
+        String(r?.title || '').toLowerCase().includes(q) ||
+        String(r?.description || '').toLowerCase().includes(q)
     );
   }, [standingRules, searchQuery]);
 
   // Counts
   const totalKnowledge = Object.keys(knowledge).length;
   const totalReminders = reminders.length;
-  const activeRulesCount = Object.values(standingRules).filter((r: any) => r.active).length;
+  const activeRulesCount = Object.values(standingRules).filter((r: any) => r?.active).length;
 
   return (
     <div className="space-y-6">
@@ -268,7 +372,7 @@ export const UserKnowledgeTab: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/30 text-cyan-400 shadow-sm shadow-cyan-500/20">
-              <Brain className="w-5 h-5 text-cyan-400 animate-pulse" />
+              <Brain className="w-5 h-5 text-cyan-400" />
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2 tracking-wide">
@@ -285,6 +389,7 @@ export const UserKnowledgeTab: React.FC = () => {
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={handleExportVault}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 border border-slate-700/60 hover:border-cyan-500/30 transition-all shadow-sm cursor-pointer"
               title="Export all knowledge, reminders, and rules to JSON"
@@ -293,8 +398,9 @@ export const UserKnowledgeTab: React.FC = () => {
               Backup Vault
             </button>
             <button
-              onClick={() => loadData(true)}
-              disabled={isRefreshing}
+              type="button"
+              onClick={() => void loadData(true)}
+              disabled={isRefreshing || isLoading}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 border border-cyan-500/30 transition-all shadow-sm disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -365,10 +471,26 @@ export const UserKnowledgeTab: React.FC = () => {
       </div>
 
       {/* Toast Notification Banner */}
-      {toastMsg && (
-        <div className="bg-cyan-950/80 border border-cyan-500/40 text-cyan-300 text-xs px-4 py-2.5 rounded-lg flex items-center gap-2.5 shadow-lg shadow-cyan-950/50 animate-in fade-in slide-in-from-top-1">
-          <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
-          <span className="font-medium">{toastMsg}</span>
+      {toast && (
+        <div
+          className={`border text-xs px-4 py-2.5 rounded-lg flex items-center gap-2.5 shadow-lg animate-in fade-in slide-in-from-top-1 ${
+            toast.type === 'error'
+              ? 'bg-rose-950/80 border-rose-500/40 text-rose-200 shadow-rose-950/50'
+              : toast.type === 'success'
+                ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-200 shadow-emerald-950/50'
+                : 'bg-cyan-950/80 border-cyan-500/40 text-cyan-200 shadow-cyan-950/50'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <Sparkles
+              className={`w-4 h-4 shrink-0 ${
+                toast.type === 'success' ? 'text-emerald-400' : 'text-cyan-400'
+              }`}
+            />
+          )}
+          <span className="font-medium">{toast.message}</span>
         </div>
       )}
 
@@ -376,6 +498,7 @@ export const UserKnowledgeTab: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-800">
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setActiveSubTab('knowledge')}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'knowledge'
@@ -391,6 +514,7 @@ export const UserKnowledgeTab: React.FC = () => {
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveSubTab('reminders')}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'reminders'
@@ -406,6 +530,7 @@ export const UserKnowledgeTab: React.FC = () => {
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveSubTab('rules')}
             className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all flex items-center gap-2 cursor-pointer ${
               activeSubTab === 'rules'
@@ -433,6 +558,7 @@ export const UserKnowledgeTab: React.FC = () => {
           />
           {searchQuery && (
             <button
+              type="button"
               onClick={() => setSearchQuery('')}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 cursor-pointer"
             >
@@ -460,7 +586,7 @@ export const UserKnowledgeTab: React.FC = () => {
           setEditValue={setEditValue}
           onUpdateKnowledge={handleUpdateKnowledge}
           copiedKey={copiedKey}
-          onCopyValue={handleCopyValue}
+          onCopyValue={(k, v) => void handleCopyValue(k, v)}
           onDeleteKnowledge={handleDeleteKnowledge}
         />
       )}

@@ -19,6 +19,60 @@ from seyal_ai.utils.logging import get_logger
 
 log = get_logger("llm.gemini")
 
+# Real active Gemini models in fast-fallback priority order (verified live)
+VALID_GEMINI_MODELS: tuple[str, ...] = (
+    "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+)
+
+# Process-wide cache of models that returned 404/NOT_FOUND so we never stall on them again
+_DEAD_MODELS: set[str] = set()
+
+
+def _select_models_to_try(requested_model: str | None) -> list[str]:
+    """Return candidate Gemini models filtered by `_DEAD_MODELS`."""
+    raw: list[str] = []
+    if requested_model:
+        raw.append(requested_model)
+    for fallback in VALID_GEMINI_MODELS:
+        if fallback not in raw:
+            raw.append(fallback)
+    healthy = [m for m in raw if m not in _DEAD_MODELS]
+    return healthy if healthy else list(VALID_GEMINI_MODELS)
+
+
+def _sniff_image_mime(raw_bytes: bytes) -> str:
+    """Detect image MIME type from magic bytes instead of hardcoding PNG."""
+    if raw_bytes.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw_bytes.startswith(b"RIFF") and raw_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
+def _build_generation_config(
+    types_mod: Any,
+    current_model: str,
+    system_instruction: str | None,
+    temperature: float,
+    max_tokens: int,
+    gemini_tools: list[Any] | None = None,
+) -> Any:
+    """Build GenerateContentConfig with thinking_budget=0 only on models that support it."""
+    kwargs: dict[str, Any] = {
+        "temperature": temperature,
+        "max_output_tokens": max_tokens,
+        "system_instruction": system_instruction,
+    }
+    if gemini_tools:
+        kwargs["tools"] = gemini_tools
+    lower_m = current_model.lower()
+    if ("2.5-flash" in lower_m or "3.1-flash-lite" in lower_m) and hasattr(types_mod, "ThinkingConfig"):
+        kwargs["thinking_config"] = types_mod.ThinkingConfig(thinking_budget=0)
+    return types_mod.GenerateContentConfig(**kwargs)
+
 
 class GeminiProvider(BaseLLMProvider):
     """Google Gemini LLM provider."""
@@ -53,44 +107,23 @@ class GeminiProvider(BaseLLMProvider):
 
         # Convert messages to Gemini format
         system_instruction, contents = self._convert_messages(messages)
+        gemini_tools = self._convert_tools(tools) if tools else None
 
-        # Build generation config
-        config = types.GenerateContentConfig(
-            temperature=temperature,
-            max_output_tokens=max_tokens,
-            system_instruction=system_instruction,
-        )
-
-        # Add tools if provided
-        if tools:
-            gemini_tools = self._convert_tools(tools)
-            config.tools = gemini_tools
-
-        # Active Gemini models with fallback priority (Flash-Lite models have high quota limits)
-        valid_models = [
-            "gemini-flash-lite-latest",
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
-            "gemini-3.7-flash",
-            "gemini-3.6-flash",
-            "gemini-3.5-flash",
-            "gemma-4-26b-a4b-it",
-            "gemma-4-31b-it",
-        ]
-
-        models_to_try: list[str] = []
-        if model:
-            models_to_try.append(model)
-
-        for fallback in valid_models:
-            if fallback not in models_to_try:
-                models_to_try.append(fallback)
+        models_to_try = _select_models_to_try(model)
 
         last_error: Exception | None = None
         rate_limited_count = 0
 
         for current_model in models_to_try:
             try:
+                config = _build_generation_config(
+                    types,
+                    current_model,
+                    system_instruction,
+                    temperature,
+                    max_tokens,
+                    gemini_tools,
+                )
                 log.info("[GEMINI REQUEST START] model='%s'", current_model)
                 import asyncio
                 response = await asyncio.wait_for(
@@ -106,6 +139,11 @@ class GeminiProvider(BaseLLMProvider):
             except Exception as e:
                 last_error = e
                 err_str = str(e)
+
+                if "404" in err_str or "NOT_FOUND" in err_str:
+                    _DEAD_MODELS.add(current_model)
+                    log.warning("Gemini model '%s' returned 404/NOT_FOUND — cached as dead.", current_model)
+                    continue
 
                 if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or "quota" in err_str.lower():
                     rate_limited_count += 1
@@ -145,48 +183,52 @@ class GeminiProvider(BaseLLMProvider):
         from google.genai import types
 
         system_instruction, contents = self._convert_messages(messages)
+        gemini_tools = self._convert_tools(tools) if tools else None
 
-        config = types.GenerateContentConfig(
-            temperature=temperature,
-            max_output_tokens=max_tokens,
-            system_instruction=system_instruction,
-        )
+        models_to_try = _select_models_to_try(model)
 
-        if tools:
-            gemini_tools = self._convert_tools(tools)
-            config.tools = gemini_tools
-
-        valid_models = [
-            "gemini-flash-lite-latest",
-            "gemini-3.5-flash-lite",
-            "gemini-3.1-flash-lite",
-            "gemini-3.7-flash",
-            "gemini-3.6-flash",
-            "gemini-3.5-flash",
-        ]
-
-        models_to_try: list[str] = []
-        if model:
-            models_to_try.append(model)
-        for fallback in valid_models:
-            if fallback not in models_to_try:
-                models_to_try.append(fallback)
+        import asyncio
 
         for current_model in models_to_try:
+            yielded_any = False
             try:
-                log.info("[GEMINI STREAM START] model='%s'", current_model)
-                stream = await client.aio.models.generate_content_stream(
-                    model=current_model,
-                    contents=contents,
-                    config=config,
+                config = _build_generation_config(
+                    types,
+                    current_model,
+                    system_instruction,
+                    temperature,
+                    max_tokens,
+                    gemini_tools,
                 )
-                async for chunk in stream:
+                log.info("[GEMINI STREAM START] model='%s'", current_model)
+                stream = await asyncio.wait_for(
+                    client.aio.models.generate_content_stream(
+                        model=current_model,
+                        contents=contents,
+                        config=config,
+                    ),
+                    timeout=8.0,
+                )
+                stream_iter = stream.__aiter__()
+                while True:
+                    try:
+                        chunk = await asyncio.wait_for(stream_iter.__anext__(), timeout=8.0)
+                    except StopAsyncIteration:
+                        break
                     if chunk.text:
+                        yielded_any = True
                         yield chunk.text
                 log.info("[GEMINI STREAM COMPLETED] model='%s'", current_model)
                 return
             except Exception as e:
-                log.warning("Gemini stream notice on '%s' (%s), attempting fallback...", current_model, e)
+                err_str = str(e)
+                if "404" in err_str or "NOT_FOUND" in err_str:
+                    _DEAD_MODELS.add(current_model)
+                    log.warning("Gemini stream model '%s' returned 404/NOT_FOUND — cached as dead.", current_model)
+                else:
+                    log.warning("Gemini stream notice on '%s' (%s), attempting fallback...", current_model, e)
+                if yielded_any:
+                    return
                 continue
 
         # Fallback to single pass if stream unavailable
@@ -253,7 +295,7 @@ class GeminiProvider(BaseLLMProvider):
                         parts.append(
                             types.Part.from_bytes(
                                 data=raw_img_bytes,
-                                mime_type="image/png",
+                                mime_type=_sniff_image_mime(raw_img_bytes),
                             )
                         )
                     except Exception as img_err:

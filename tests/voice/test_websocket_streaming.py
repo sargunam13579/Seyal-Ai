@@ -85,6 +85,10 @@ class TestWebSocketStreamingContract:
         with client.websocket_connect("/api/voice/ws") as ws:
             _ = ws.receive_json()
 
+            # Explicitly enable acoustic barge-in for this WebSocket contract test
+            # (independent of the user's local ~/.seyal_ai/voice_config.json preference)
+            ws.send_text(json.dumps({"type": "config", "interrupt_enabled": True}))
+
             # Notify server that assistant is currently speaking
             ws.send_text(json.dumps({"type": "assistant_speaking", "status": True}))
 

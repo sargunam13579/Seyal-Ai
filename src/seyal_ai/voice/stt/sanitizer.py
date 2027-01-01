@@ -37,16 +37,34 @@ def sanitize_transcribed_text(text: str) -> str:
     # Clean leftover boundary braces, brackets, and quotes
     clean = re.sub(r'^[{\["\']+|[}\]"\'\s]+$', '', clean).strip()
 
+    # Strip multi-line SRT / WebVTT timestamp ranges (e.g. "00:00:00.000 --> 00:00:01.000")
+    clean = re.sub(
+        r"\b\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\s*-->\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\b",
+        " ",
+        clean,
+    )
+    # Strip inline bracketed timestamps (e.g. "[00:01.234]")
+    clean = re.sub(r"\[\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\s*\]", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    if not clean:
+        return ""
+
     # Match pure timestamp patterns like 00:00, 00:00:00, [00:00.000], etc.
-    if re.match(r"^\[?\s*\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?\s*\]?$", clean):
+    if re.match(r"^\[?\s*\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?\s*\]?$", clean):
         log.info("Discarded acoustic timestamp hallucination: '%s'", clean)
         return ""
     # Match common YouTube / Whisper / Gemini subtitle artifacts & noise hallucination priors
     if re.match(r"^(subtitles? by|closed captions?|thank you for watching|amara\.org|subtitles created by|transcription by)\b", clean, re.IGNORECASE):
         log.info("Discarded subtitle metadata artifact: '%s'", clean)
         return ""
-    if re.match(r"^(can you call|tamil news|இனி தான்)$", clean, re.IGNORECASE):
-        log.info("Discarded acoustic noise artifact: '%s'", clean)
+    # Match explicit or truncated silence / noise marker tokens (e.g. "[SILENCE", "SILENCE]", "(no speech)")
+    if re.search(r"[\[\(]?\s*(silence|no speech|inaudible|background noise|blank_audio)\s*[\]\)]?", clean, re.IGNORECASE) and (
+        len(clean) <= 24 or re.match(r"^[\[\(\s]*(silence|no speech|inaudible|background noise|music|blank_audio)[\]\)\s.]*$", clean, re.IGNORECASE)
+    ):
+        log.info("Discarded silence/noise marker: '%s'", clean)
+        return ""
+    if re.match(r"^[\[\(]?\s*music\s*[\]\)]?$", clean, re.IGNORECASE):
+        log.info("Discarded silence/noise marker: '%s'", clean)
         return ""
     return clean
 

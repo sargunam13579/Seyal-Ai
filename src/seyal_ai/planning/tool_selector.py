@@ -21,6 +21,23 @@ log = get_logger("planning.tool_selector")
 _VAR_PATTERN = re.compile(r"\{\{([a-zA-Z0-9_\.]+)\}\}")
 
 
+# Alias map normalizing legacy planner names to registered ToolRegistry identifiers
+_TOOL_NAME_ALIASES: dict[str, list[str]] = {
+    "find_files": ["search_files", "find_files"],
+    "file_search": ["search_files", "file_search"],
+    "shell_execute": ["execute_command", "shell_execute"],
+    "run_command": ["execute_command", "run_command"],
+    "terminal_execute": ["execute_command", "terminal_execute"],
+    "transfer_file": ["transfer_file_cross_device", "transfer_file"],
+    "send_to_device": ["transfer_file_cross_device", "send_to_device"],
+    "transfer_file_adb": ["transfer_file_cross_device", "transfer_file_adb"],
+    "send_file": ["transfer_file_cross_device", "send_file"],
+    "launch_app": ["open_application", "launch_app"],
+    "open_app": ["open_application", "open_app"],
+    "close_app": ["close_application", "close_app"],
+}
+
+
 class ToolSelector:
     """
     Selects registered tools and resolves dynamic runtime arguments for plan steps.
@@ -37,20 +54,26 @@ class ToolSelector:
             tool = self.registry.get(step.tool_name)
             if tool:
                 return tool
+            for alias in _TOOL_NAME_ALIASES.get(step.tool_name, ()):
+                aliased = self.registry.get(alias)
+                if aliased:
+                    return aliased
 
         # Heuristic / semantic intent matching if tool_name is generic or not exact
         desc = step.description.lower()
 
         if any(k in desc for k in ["find", "search file", "locate"]):
-            return self.registry.get("find_files") or self.registry.get("search_files") or self.registry.get("file_search")
+            return self.registry.get("search_files") or self.registry.get("find_files") or self.registry.get("file_search")
         if any(k in desc for k in ["convert", "pdf"]):
-            return self.registry.get("convert_document") or self.registry.get("print_to_pdf") or self.registry.get("shell_execute")
+            return self.registry.get("convert_document") or self.registry.get("print_to_pdf")
         if any(k in desc for k in ["rename", "move"]):
             return self.registry.get("rename_file") or self.registry.get("move_file")
-        if any(k in desc for k in ["transfer", "send to phone", "send to device", "handoff"]):
-            return self.registry.get("transfer_file") or self.registry.get("send_to_device") or self.registry.get("transfer_file_adb")
+        if any(k in desc for k in ["transfer", "send to phone", "send to device"]):
+            return self.registry.get("transfer_file_cross_device") or self.registry.get("transfer_file") or self.registry.get("send_to_device")
+        if "handoff" in desc:
+            return self.registry.get("handoff_task")
         if any(k in desc for k in ["run", "execute", "command", "powershell", "bash"]):
-            return self.registry.get("shell_execute") or self.registry.get("run_command")
+            return self.registry.get("execute_command") or self.registry.get("shell_execute") or self.registry.get("run_command")
         if any(k in desc for k in ["memory", "remember", "store"]):
             return self.registry.get("store_memory") or self.registry.get("search_memory")
 

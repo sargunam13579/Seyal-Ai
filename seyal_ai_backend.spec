@@ -11,6 +11,8 @@ datas = [
     ('config/default.toml', 'config'),
     # Bundle all seyal_ai source code as a package
     ('src/seyal_ai', 'seyal_ai'),
+    # Bundle all 5 local ONNX models (~12.4 MB total)
+    ('models', 'models'),
 ]
 
 binaries = []
@@ -51,15 +53,18 @@ hiddenimports = [
 for pkg in ['seyal_ai', 'uvicorn', 'fastapi', 'starlette']:
     hiddenimports += collect_submodules(pkg)
 
-# Collect google-genai data
-genai_datas, genai_binaries, genai_imports = collect_all('google.genai')
-datas += genai_datas
-binaries += genai_binaries
-hiddenimports += genai_imports
+# Collect google-genai and onnxruntime data/binaries
+for _pkg in ('google.genai', 'onnxruntime'):
+    _datas, _binaries, _imports = collect_all(_pkg)
+    datas += _datas
+    binaries += _binaries
+    hiddenimports += _imports
 
 # Key dependencies hidden imports
 hiddenimports += [
     'numpy',
+    'onnxruntime',
+    'seyal_ai.models',
     'sounddevice',
     'speech_recognition',
     'edge_tts',
@@ -81,7 +86,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
-    excludes=['tkinter', 'matplotlib', 'pandas', 'scipy', 'chromadb', 'grpcio', 'grpc'],
+    excludes=['torch', 'torchvision', 'torchaudio', 'cv2', 'ultralytics', 'tkinter', 'matplotlib', 'pandas', 'scipy', 'chromadb', 'grpcio', 'grpc'],
     noarchive=False,
     optimize=0,
 )

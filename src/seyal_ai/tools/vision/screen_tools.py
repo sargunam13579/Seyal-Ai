@@ -12,9 +12,9 @@ Provides LLM tools for:
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import platform
-import time
 from typing import Any
 
 from seyal_ai.tools.base import BaseTool, RiskLevel, TargetDevice, ToolResult
@@ -262,13 +262,13 @@ class ClickElementTool(BaseTool):
 
                 user32 = ctypes.windll.user32
                 user32.SetCursorPos(target_x, target_y)
-                time.sleep(0.05)
+                await asyncio.sleep(0.05)
 
                 user32.mouse_event(MOUSEEVENTF_LEFTDOWN, target_x, target_y, 0, 0)
                 user32.mouse_event(MOUSEEVENTF_LEFTUP, target_x, target_y, 0, 0)
 
                 if double_click:
-                    time.sleep(0.1)
+                    await asyncio.sleep(0.1)
                     user32.mouse_event(MOUSEEVENTF_LEFTDOWN, target_x, target_y, 0, 0)
                     user32.mouse_event(MOUSEEVENTF_LEFTUP, target_x, target_y, 0, 0)
             except Exception as e:
@@ -282,6 +282,15 @@ class ClickElementTool(BaseTool):
                         pyautogui.click(target_x, target_y)
                 except Exception as py_err:
                     return ToolResult.fail(f"Mouse click failed: {py_err}")
+        else:
+            try:
+                pyautogui_non_win: Any = importlib.import_module("pyautogui")
+                if double_click:
+                    pyautogui_non_win.doubleClick(target_x, target_y)
+                else:
+                    pyautogui_non_win.click(target_x, target_y)
+            except Exception as py_err:
+                return ToolResult.fail(f"Mouse click unavailable on {platform.system()}: {py_err}")
 
         action_name = "Double-clicked" if double_click else "Clicked"
         return ToolResult.ok(
@@ -363,9 +372,24 @@ class TypeIntoElementTool(BaseTool):
                     ctypes.windll.user32.SetCursorPos(cx, cy)
                     ctypes.windll.user32.mouse_event(0x0002, cx, cy, 0, 0)
                     ctypes.windll.user32.mouse_event(0x0004, cx, cy, 0, 0)
-                    time.sleep(0.1)
+                    await asyncio.sleep(0.1)
+                else:
+                    try:
+                        pyautogui_focus: Any = importlib.import_module("pyautogui")
+                        pyautogui_focus.click(cx, cy)
+                        await asyncio.sleep(0.1)
+                    except Exception:
+                        pass
 
-        if platform.system() == "Windows":
+        if platform.system() != "Windows":
+            try:
+                pyautogui_type: Any = importlib.import_module("pyautogui")
+                pyautogui_type.write(text, interval=0.01)
+                if press_enter:
+                    pyautogui_type.press("enter")
+            except Exception as err:
+                return ToolResult.fail(f"Typing unavailable on {platform.system()}: {err}")
+        elif platform.system() == "Windows":
             try:
                 pyautogui: Any = importlib.import_module("pyautogui")
 
@@ -538,7 +562,9 @@ class GetActiveWindowTool(BaseTool):
 
 
 def get_vision_tools() -> list[BaseTool]:
-    """Return all vision and screen automation tools."""
+    """Return all vision, screen automation, and camera tools."""
+    from seyal_ai.tools.vision.camera_tools import InspectCameraTool
+
     return [
         DescribeScreenTool(),
         LocateElementTool(),
@@ -546,4 +572,5 @@ def get_vision_tools() -> list[BaseTool]:
         TypeIntoElementTool(),
         ReadScreenTextTool(),
         GetActiveWindowTool(),
+        InspectCameraTool(),
     ]

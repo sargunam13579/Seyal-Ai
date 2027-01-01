@@ -1,18 +1,22 @@
 import React from 'react';
-import { Zap, Lightbulb, Languages } from 'lucide-react';
+import { Zap, Lightbulb, Languages, Code2 } from 'lucide-react';
 
 interface BehavioralProactivityCardProps {
   proactiveSuggestions: boolean;
   languageAutoSwitching: boolean;
+  conciseCodeOnly: boolean;
   onToggleProactive: (val: boolean) => void;
   onToggleLanguageAutoSwitch: (val: boolean) => void;
+  onToggleConciseCodeOnly: (val: boolean) => void;
 }
 
 export const BehavioralProactivityCard: React.FC<BehavioralProactivityCardProps> = ({
   proactiveSuggestions,
   languageAutoSwitching,
+  conciseCodeOnly,
   onToggleProactive,
   onToggleLanguageAutoSwitch,
+  onToggleConciseCodeOnly,
 }) => {
   const renderToggle = (checked: boolean, onChange: (val: boolean) => void) => (
     <button
@@ -36,8 +40,8 @@ export const BehavioralProactivityCard: React.FC<BehavioralProactivityCardProps>
             <Zap className="w-4 h-4" />
           </div>
           <div>
-            <h3 className="text-sm font-semibold text-slate-100">Proactivity & Language Adaptation</h3>
-            <p className="text-[11px] text-slate-400">Autonomous suggestions and dynamic language mirroring</p>
+            <h3 className="text-sm font-semibold text-slate-100">Proactivity, Code Output & Language Adaptation</h3>
+            <p className="text-[11px] text-slate-400">Autonomous suggestions, concise code mode, and dynamic language mirroring</p>
           </div>
         </div>
       </div>
@@ -69,6 +73,20 @@ export const BehavioralProactivityCard: React.FC<BehavioralProactivityCardProps>
             </p>
           </div>
           {renderToggle(languageAutoSwitching, onToggleLanguageAutoSwitch)}
+        </div>
+
+        {/* Concise Code Only */}
+        <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800/80 hover:border-slate-700/80 transition-all">
+          <div className="space-y-0.5">
+            <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+              <Code2 className="w-3.5 h-3.5 text-indigo-400" />
+              Concise Code-Only Output
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              When generating code solutions, output clean production-ready code blocks with minimal prose explanations.
+            </p>
+          </div>
+          {renderToggle(conciseCodeOnly, onToggleConciseCodeOnly)}
         </div>
       </div>
     </div>

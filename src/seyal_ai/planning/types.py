@@ -132,6 +132,7 @@ class Plan:
     completed_at: float | None = None
     error: str | None = None
     permission_state: str | None = None
+    task_type: str = "immediate"
 
     @property
     def total_steps(self) -> int:
@@ -152,10 +153,18 @@ class Plan:
         return None
 
     def to_dict(self) -> dict[str, Any]:
+        needs_permission = self.status == PlanStatus.PAUSED and (
+            self.permission_state == "pending"
+            or any(s.status == StepStatus.AWAITING_CONFIRMATION for s in self.steps)
+        )
         return {
             "plan_id": self.plan_id,
             "goal": self.goal.to_dict(),
             "status": self.status.value,
+            "permission_state": self.permission_state,
+            "needs_permission": needs_permission,
+            "task_type": self.task_type,
+            "source": "planner",
             "current_step_index": self.current_step_index,
             "total_steps": self.total_steps,
             "completed_steps": self.completed_steps_count,

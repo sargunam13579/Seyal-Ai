@@ -133,20 +133,48 @@ class TaskManager:
         """
         if not self._active_plan_id:
             return False
-        return self.cancellation.cancel_task(self._active_plan_id, reason=reason)
+        return self.cancel_task(self._active_plan_id, reason=reason)
+
+    def cancel_task(self, plan_id: str, reason: str = "User requested cancellation") -> bool:
+        """
+        Cancel any tracked plan (running, pending, planning, or paused/waiting_permission).
+        """
+        token_cancelled = self.cancellation.cancel_task(plan_id, reason=reason)
+        plan = self._plans.get(plan_id)
+        if plan is not None and not plan.is_finished:
+            plan.status = PlanStatus.CANCELLED
+            plan.error = reason
+            plan.completed_at = time.time()
+            if self._active_plan_id == plan_id:
+                self._active_plan_id = None
+            return True
+        return token_cancelled
 
     def emergency_stop(self, reason: str = "Seyal AI STOP emergency triggered") -> dict[str, Any]:
         """
-        Immediately halt all tasks and background processes.
+        Immediately halt all active and paused tasks and background processes.
         """
-        result = self.cancellation.emergency_stop(plan_id=self._active_plan_id, reason=reason)
-        if self._active_plan_id:
-            plan = self._plans.get(self._active_plan_id)
-            if plan:
+        result = self.cancellation.emergency_stop(plan_id=None, reason=reason)
+        now = time.time()
+        stopped_plan_ids: list[str] = []
+        for pid, plan in self._plans.items():
+            if not plan.is_finished:
                 plan.status = PlanStatus.CANCELLED
                 plan.error = reason
-            self._active_plan_id = None
+                plan.completed_at = now
+                stopped_plan_ids.append(pid)
+        self._active_plan_id = None
+        result["stopped_plans"] = stopped_plan_ids
         return result
+
+    def purge_finished_tasks(self) -> int:
+        """Remove finished plans (completed, failed, cancelled) while preserving active/paused plans."""
+        finished_ids = [pid for pid, plan in self._plans.items() if plan.is_finished]
+        for pid in finished_ids:
+            del self._plans[pid]
+        if finished_ids:
+            log.info("Task manager purged %d finished task(s)", len(finished_ids))
+        return len(finished_ids)
 
     def cleanup_expired_tasks(self, max_age_days: int = 30) -> int:
         """Purge tasks older than max_age_days (30 days default)."""

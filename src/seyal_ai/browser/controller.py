@@ -10,8 +10,12 @@ Provides high-performance browser lifecycle management:
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import importlib.util
+import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from seyal_ai.utils.logging import get_logger
@@ -40,7 +44,61 @@ class BrowserController:
         self._context: Any = None
         self._pages: list[Any] = []
         self._active_page_idx: int = 0
+        self._launch_channel: str = "chromium"
         self._lock = asyncio.Lock()
+        self._chromium_checked: bool = False
+        self._chromium_installed: bool = False
+
+    def _detect_chromium_binary(self) -> bool:
+        """Check if Playwright Chromium binary exists on disk without spawning a sync loop."""
+        if self._chromium_checked:
+            return self._chromium_installed
+        self._chromium_checked = True
+        search_roots: list[Path] = []
+        env_path = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+        if env_path and env_path != "0":
+            search_roots.append(Path(env_path))
+        local_app = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app:
+            search_roots.append(Path(local_app) / "ms-playwright")
+        search_roots.append(Path.home() / ".cache" / "ms-playwright")
+
+        for root in search_roots:
+            if not root.is_dir():
+                continue
+            for pattern in (
+                "chromium-*/chrome-win*/chrome.exe",
+                "chromium_headless_shell-*/chrome-*/chrome-headless-shell.exe",
+                "chromium-*/chrome-linux/chrome",
+            ):
+                if any(root.glob(pattern)):
+                    self._chromium_installed = True
+                    return True
+        self._chromium_installed = False
+        return False
+
+    def get_status(self) -> dict[str, Any]:
+        """Return lightweight sync-safe Playwright browser status."""
+        pw_available = importlib.util.find_spec("playwright") is not None
+        active_url = ""
+        active_title = ""
+        if self.is_running and self._pages:
+            idx = max(0, min(self._active_page_idx, len(self._pages) - 1))
+            page = self._pages[idx]
+            try:
+                if not page.is_closed():
+                    active_url = page.url or ""
+            except Exception:
+                pass
+        return {
+            "playwright_available": pw_available,
+            "chromium_installed": self._detect_chromium_binary() if pw_available else False,
+            "browser_running": self.is_running,
+            "channel": self._launch_channel,
+            "tabs_count": len(self._pages) if self.is_running else 0,
+            "active_url": active_url,
+            "active_title": active_title,
+        }
 
     @property
     def is_running(self) -> bool:
@@ -64,10 +122,28 @@ class BrowserController:
                 browser_launcher = getattr(
                     self._playwright, self._browser_type, self._playwright.chromium
                 )
-                self._browser = await browser_launcher.launch(
-                    headless=self._headless,
-                    args=["--no-sandbox", "--disable-setuid-sandbox"],
-                )
+                launch_attempts: list[tuple[str, dict[str, Any]]] = [
+                    (
+                        "chromium",
+                        {
+                            "headless": self._headless,
+                            "args": ["--no-sandbox", "--disable-setuid-sandbox"],
+                        },
+                    ),
+                    ("msedge", {"channel": "msedge", "headless": self._headless}),
+                    ("chrome", {"channel": "chrome", "headless": self._headless}),
+                ]
+                last_exc: Exception | None = None
+                for channel_name, kwargs in launch_attempts:
+                    try:
+                        self._browser = await browser_launcher.launch(**kwargs)
+                        self._launch_channel = channel_name
+                        break
+                    except Exception as launch_err:
+                        last_exc = launch_err
+                        log.debug("Browser launch via '%s' unavailable: %s", channel_name, launch_err)
+                if self._browser is None:
+                    raise last_exc or RuntimeError("Failed to launch any Chromium browser channel")
 
                 self._context = await self._browser.new_context(
                     viewport={"width": 1280, "height": 800},
@@ -95,6 +171,16 @@ class BrowserController:
             await self.start()
 
         async with self._lock:
+            # Prune any pages closed externally
+            alive: list[Any] = []
+            for p in self._pages:
+                try:
+                    if not p.is_closed():
+                        alive.append(p)
+                except Exception:
+                    continue
+            self._pages = alive
+
             if not self._pages:
                 if self._context:
                     page = await self._context.new_page()
@@ -104,7 +190,22 @@ class BrowserController:
                     raise RuntimeError("Browser context not available")
 
             idx = max(0, min(self._active_page_idx, len(self._pages) - 1))
+            self._active_page_idx = idx
             return self._pages[idx]
+
+    async def capture_screenshot_base64(
+        self, full_page: bool = False, quality: int = 72
+    ) -> dict[str, Any]:
+        """Capture a JPEG screenshot of the active Playwright page as base64."""
+        page = await self.get_active_page()
+        raw_bytes = await page.screenshot(type="jpeg", quality=quality, full_page=full_page)
+        return {
+            "image_base64": base64.b64encode(raw_bytes).decode("ascii"),
+            "mime": "image/jpeg",
+            "url": page.url or "about:blank",
+            "title": await page.title() or "Page",
+            "tabs_count": len(self._pages),
+        }
 
     async def new_tab(self, url: str | None = None) -> TabInfo:
         """Open a new browser tab and optionally navigate to URL."""

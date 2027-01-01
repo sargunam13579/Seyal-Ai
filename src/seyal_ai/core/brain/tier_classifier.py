@@ -22,10 +22,20 @@ COMPLEX_KEYWORDS = [
 
 
 def classify_model_tier(user_input: str) -> ModelTier:
-    """Simple heuristic to select the model tier based on input keywords.
+    """Select model tier via local ONNX Intent Router with keyword fallback."""
+    try:
+        from seyal_ai.models import get_intent_router
 
-    In Phase 4, this can be extended with an LLM-based classifier.
-    """
+        local_router = get_intent_router()
+        if local_router is not None:
+            pred = local_router.predict(user_input)
+            tier_str = str(pred.get("complexity_tier", "")).upper()
+            conf = float(pred.get("complexity_confidence", 0.0))
+            if conf >= 0.70 and tier_str in ("SMART", "FAST"):
+                return ModelTier.SMART if tier_str == "SMART" else ModelTier.FAST
+    except Exception:
+        pass
+
     input_lower = user_input.lower()
     if any(kw in input_lower for kw in COMPLEX_KEYWORDS):
         return ModelTier.SMART

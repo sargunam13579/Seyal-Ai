@@ -86,10 +86,11 @@ export const HeroAgentLogoOrb: React.FC<HeroAgentLogoOrbProps> = ({
         });
         break;
       case 'camera':
+        setActiveView('camera');
         addActivity({
           type: 'tool_exec',
-          title: 'Vision Snap',
-          detail: 'Screen snapshot captured for computer vision analysis',
+          title: 'Camera Vision Studio',
+          detail: 'Camera Vision Studio opened',
           status: 'info',
         });
         break;

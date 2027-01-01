@@ -83,6 +83,7 @@ async def ready_check(request: Request) -> dict:
     brain = getattr(app.state, "brain", None)
     brain_ready = False
     llm_providers: list[str] = []
+    llm_diagnostics: dict = {}
     tools_count = 0
 
     if brain is not None and getattr(brain, "is_initialized", False):
@@ -90,8 +91,17 @@ async def ready_check(request: Request) -> dict:
         router = getattr(brain, "_router", None)
         if router is not None:
             llm_providers = list(getattr(router, "available_providers", []))
+            if hasattr(router, "get_diagnostics"):
+                llm_diagnostics = router.get_diagnostics()
         tools = getattr(brain, "available_tools", [])
         tools_count = len(tools)
+
+    try:
+        from seyal_ai.models import get_local_models_status
+
+        local_models = get_local_models_status()
+    except Exception:
+        local_models = {}
 
     is_all_ready = _last_db_status == "connected" and brain_ready and len(llm_providers) > 0
 
@@ -102,7 +112,9 @@ async def ready_check(request: Request) -> dict:
             "database": _last_db_status,
             "brain": "ready" if brain_ready else "initializing",
             "llm_providers": llm_providers,
+            "llm_diagnostics": llm_diagnostics,
             "tools_count": tools_count,
+            "local_models": local_models,
         },
     }
 

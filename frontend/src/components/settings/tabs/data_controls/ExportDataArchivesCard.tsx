@@ -1,10 +1,9 @@
 import React from 'react';
-import { Download, MessageSquare, ListTodo, Brain } from 'lucide-react';
+import { Download, ListTodo, Brain } from 'lucide-react';
 
 interface ExportDataArchivesCardProps {
   isExportingData: boolean;
   exportTypeLoading: string | null;
-  onExportConversations: () => void;
   onExportTasks: () => void;
   onExportKnowledge: () => void;
 }
@@ -12,7 +11,6 @@ interface ExportDataArchivesCardProps {
 export const ExportDataArchivesCard: React.FC<ExportDataArchivesCardProps> = ({
   isExportingData,
   exportTypeLoading,
-  onExportConversations,
   onExportTasks,
   onExportKnowledge,
 }) => {
@@ -25,34 +23,14 @@ export const ExportDataArchivesCard: React.FC<ExportDataArchivesCardProps> = ({
           </div>
           <div>
             <h3 className="text-sm font-semibold text-slate-100">Export Your Personal Data</h3>
-            <p className="text-[11px] text-slate-400">Download formatted JSON archives of your conversations, tasks, and memory</p>
+            <p className="text-[11px] text-slate-400">
+              Download formatted JSON archives of your autonomous tasks and explicit long-term memory
+            </p>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {/* Export Chats */}
-        <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col justify-between space-y-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-              <MessageSquare className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Conversation History</span>
-            </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              All prompt messages, answers, reasoning steps, and timestamps.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={isExportingData}
-            onClick={onExportConversations}
-            className="w-full px-3 py-1.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>{exportTypeLoading === 'chats' ? 'Exporting...' : 'Export Chats (.json)'}</span>
-          </button>
-        </div>
-
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {/* Export Tasks */}
         <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80 flex flex-col justify-between space-y-3">
           <div className="space-y-1">
@@ -83,7 +61,7 @@ export const ExportDataArchivesCard: React.FC<ExportDataArchivesCardProps> = ({
               <span>Knowledge Vault & Rules</span>
             </div>
             <p className="text-[11px] text-slate-400 leading-relaxed">
-              Remembered facts, reminders, and standing autonomous watchers.
+              Explicitly remembered facts, reminders, and standing autonomous watchers.
             </p>
           </div>
           <button

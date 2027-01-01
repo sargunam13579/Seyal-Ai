@@ -33,6 +33,18 @@ class WakeWordMatch:
         return bool(self.command.strip())
 
 
+@dataclass
+class AcousticWakeWordMatch:
+    """Result of offline ONNX acoustic wake-word detection on 16 kHz PCM audio."""
+
+    detected: bool
+    wake_word: str = "none"
+    wake_probability: float = 0.0
+    rms_energy: float = 0.0
+    skipped_by_vad_floor: bool = False
+    evaluated: bool = True
+
+
 class WakeWordDetector:
     """
     Detects wake words and extracts commands from speech or text.
@@ -164,3 +176,45 @@ class WakeWordDetector:
         if match.matched:
             return True, match.command if match.has_command else ""
         return False, text
+
+    def reset_acoustic_stream(self) -> None:
+        """Reset the streaming ring buffer of the local ONNX acoustic wake-word spotter."""
+        from seyal_ai.models import get_wake_word_spotter
+
+        spotter = get_wake_word_spotter()
+        if spotter is not None:
+            spotter.reset_stream()
+
+    def detect_audio_waveform(self, pcm_16k: object) -> AcousticWakeWordMatch:
+        """Run offline ONNX wake-word detection on a 16 kHz mono int16/float32 clip."""
+        from seyal_ai.models import get_wake_word_spotter
+
+        spotter = get_wake_word_spotter()
+        if spotter is None:
+            return AcousticWakeWordMatch(detected=False, evaluated=False)
+        res = spotter.predict_waveform(pcm_16k)
+        return AcousticWakeWordMatch(
+            detected=bool(res.get("detected", False)),
+            wake_word=str(res.get("wake_word", "none")),
+            wake_probability=float(res.get("wake_probability", 0.0)),
+            rms_energy=float(res.get("rms_energy", 0.0)),
+            skipped_by_vad_floor=bool(res.get("skipped_by_vad_floor", False)),
+            evaluated=True,
+        )
+
+    def detect_audio_chunk(self, chunk_16k: object) -> AcousticWakeWordMatch:
+        """Feed a live 16 kHz mono chunk (e.g., 30 ms = 480 samples) into the ONNX spotter."""
+        from seyal_ai.models import get_wake_word_spotter
+
+        spotter = get_wake_word_spotter()
+        if spotter is None:
+            return AcousticWakeWordMatch(detected=False, evaluated=False)
+        res = spotter.process_chunk(chunk_16k)
+        return AcousticWakeWordMatch(
+            detected=bool(res.get("detected", False)),
+            wake_word=str(res.get("wake_word", "none")),
+            wake_probability=float(res.get("wake_probability", 0.0)),
+            rms_energy=float(res.get("rms_energy", 0.0)),
+            skipped_by_vad_floor=bool(res.get("skipped_by_vad_floor", False)),
+            evaluated=bool(res.get("evaluated", False)),
+        )

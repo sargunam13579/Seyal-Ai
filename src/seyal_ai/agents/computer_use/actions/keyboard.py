@@ -36,7 +36,10 @@ async def execute_clipboard_paste(action: ComputerAction) -> dict[str, Any]:
         return {"action": "clipboard_paste", "fallback_typed": True, "length": len(text)}
 
 
-async def execute_type_text(action: ComputerAction) -> dict[str, Any]:
+async def execute_type_text(
+    action: ComputerAction,
+    keystroke_delay_ms: int | None = None,
+) -> dict[str, Any]:
     text = action.text or ""
     # Unicode / Tamil / multilingual characters or multiline text cannot be typed by pyautogui.write
     has_unicode = any(ord(c) > 127 for c in text) or "\n" in text or "\r" in text
@@ -44,14 +47,14 @@ async def execute_type_text(action: ComputerAction) -> dict[str, Any]:
         log.info("Detected Unicode/multilingual text in _type_text. Routing via clipboard paste for perfect fidelity.")
         return await execute_clipboard_paste(action)
 
+    interval_sec = max(0.0, min(0.5, (keystroke_delay_ms if keystroke_delay_ms is not None else 35) / 1000.0))
     if HAS_PYAUTOGUI and text:
         try:
-            # Fast type execution for standard ASCII
-            await asyncio.to_thread(pyautogui.write, text, interval=0.005)
+            await asyncio.to_thread(pyautogui.write, text, interval=interval_sec)
         except Exception as e:
             log.warning("Direct typing failed (%s), falling back to clipboard paste.", e)
             return await execute_clipboard_paste(action)
-    return {"action": "type_text", "length": len(text)}
+    return {"action": "type_text", "length": len(text), "keystroke_delay_ms": int(interval_sec * 1000)}
 
 
 async def execute_key_press(action: ComputerAction) -> dict[str, Any]:

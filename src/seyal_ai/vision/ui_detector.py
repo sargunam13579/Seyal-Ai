@@ -168,12 +168,89 @@ class UIElementDetector:
             ),
         ]
 
-    def detect_elements(self, window_title: str | None = None) -> list[UIElement]:
+    def _map_visual_class(self, class_name: str) -> UIElementType:
+        """Map local ONNX visual UI detector class name to UIElementType."""
+        mapping = {
+            "button": UIElementType.BUTTON,
+            "icon_button": UIElementType.BUTTON,
+            "input_field": UIElementType.INPUT_FIELD,
+            "tab": UIElementType.TAB,
+            "checkbox": UIElementType.CHECKBOX,
+            "combobox": UIElementType.COMBOBOX,
+            "menu_item": UIElementType.MENU_ITEM,
+            "link": UIElementType.LINK,
+        }
+        return mapping.get(class_name.lower(), UIElementType.UNKNOWN)
+
+    def detect_from_image(
+        self,
+        image: Any,
+        window_title: str | None = None,
+        ocr_blocks: list[Any] | None = None,
+    ) -> list[UIElement]:
+        """Run offline ONNX visual UI detection on a screenshot and attach overlapping OCR text."""
+        try:
+            from seyal_ai.models import get_ui_screen_detector
+
+            detector = get_ui_screen_detector()
+            if detector is None:
+                return []
+            raw_dets = detector.detect(image)
+        except Exception as err:
+            log.warning("Visual ONNX UI detection error: %s", err)
+            return []
+
+        elements: list[UIElement] = []
+        for det in raw_dets:
+            x, y, w, h = int(det["x"]), int(det["y"]), int(det["width"]), int(det["height"])
+            x2, y2 = x + w, y + h
+            cls_name = str(det.get("element_type", "unknown"))
+            el_type = self._map_visual_class(cls_name)
+
+            # Associate any OCR text block whose center lies inside this detected UI control
+            label_parts: list[str] = []
+            if ocr_blocks:
+                for blk in ocr_blocks:
+                    bx, by = getattr(blk, "center", (None, None))
+                    btxt = str(getattr(blk, "text", "")).strip()
+                    if bx is not None and by is not None and btxt and x <= bx <= x2 and y <= by <= y2:
+                        label_parts.append(btxt)
+            name = " ".join(label_parts).strip() or cls_name.replace("_", " ").title()
+
+            elements.append(
+                UIElement(
+                    element_id=str(det.get("element_id", f"vis-{len(elements) + 1}")),
+                    element_type=el_type,
+                    name=name,
+                    x=x,
+                    y=y,
+                    width=w,
+                    height=h,
+                    is_enabled=True,
+                    window_title=window_title,
+                    control_type=f"onnx:{cls_name}",
+                    confidence=float(det.get("confidence", 0.0)),
+                )
+            )
+        return elements
+
+    def detect_elements(
+        self,
+        window_title: str | None = None,
+        image: Any | None = None,
+        ocr_blocks: list[Any] | None = None,
+        allow_mock_fallback: bool = True,
+    ) -> list[UIElement]:
         """
-        Detect interactive UI elements from foreground window or desktop.
+        Detect interactive UI elements from foreground window (UIA), falling back to the
+        offline ONNX visual UI detector when a screenshot is provided.
         """
         if not self._is_windows:
-            return self._default_mock_elements()
+            if image is not None:
+                vis = self.detect_from_image(image, window_title=window_title, ocr_blocks=ocr_blocks)
+                if vis or not allow_mock_fallback:
+                    return vis
+            return self._default_mock_elements() if allow_mock_fallback else []
 
         elements: list[UIElement] = []
         try:
@@ -246,8 +323,15 @@ class UIElementDetector:
         except Exception as e:
             log.warning("UI Automation element detection error: %s", e)
 
+        if not elements and image is not None:
+            elements = self.detect_from_image(
+                image,
+                window_title=window_title,
+                ocr_blocks=ocr_blocks,
+            )
+
         if not elements:
-            return self._default_mock_elements()
+            return self._default_mock_elements() if allow_mock_fallback else []
 
         return elements
 

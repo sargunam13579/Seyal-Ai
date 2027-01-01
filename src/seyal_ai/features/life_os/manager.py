@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import hmac
+import json
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from seyal_ai.features.life_os.briefing import (
@@ -27,6 +29,7 @@ class LifeOSManager:
         location: str = "",
         vault_pin: str | None = None,
         weather_forecast: str | None = None,
+        vault_storage_path: str | Path | None = None,
     ) -> None:
         self.calendar_events = calendar_events or []
         self.email_items = email_items or []
@@ -34,7 +37,30 @@ class LifeOSManager:
         self.vault_pin = vault_pin
         self.weather_forecast = weather_forecast
         self.conflicts = detect_conflicts(self.calendar_events)
-        self._vault_store: dict[str, str] = {}
+        self._vault_storage_path = Path(vault_storage_path) if vault_storage_path else None
+        self._vault_store: dict[str, str] = self._load_vault_store()
+
+    def _load_vault_store(self) -> dict[str, str]:
+        if self._vault_storage_path and self._vault_storage_path.exists():
+            try:
+                data = json.loads(self._vault_storage_path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return {str(k): str(v) for k, v in data.items()}
+            except Exception as err:
+                log.warning("Failed to load Life OS vault store: %s", err)
+        return {}
+
+    def _save_vault_store(self) -> None:
+        if not self._vault_storage_path:
+            return
+        try:
+            self._vault_storage_path.parent.mkdir(parents=True, exist_ok=True)
+            self._vault_storage_path.write_text(
+                json.dumps(self._vault_store, indent=2),
+                encoding="utf-8",
+            )
+        except Exception as err:
+            log.warning("Failed to persist Life OS vault store: %s", err)
 
     def generate_morning_briefing(
         self,
@@ -78,9 +104,10 @@ class LifeOSManager:
         return triaged
 
     def store_vault_record(self, record: VaultRecord, master_key: str | None = None) -> str:
-        """Encrypt and store a VaultRecord in memory for PIN-gated retrieval."""
+        """Encrypt and store a VaultRecord for PIN-gated retrieval."""
         token = encrypt_record(record, master_key=master_key)
         self._vault_store[record.record_id] = token
+        self._save_vault_store()
         return token
 
     def check_vault_access(

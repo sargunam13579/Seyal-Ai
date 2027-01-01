@@ -12,12 +12,12 @@ export interface SecuritySettings {
 
 export const defaultSecuritySettings: SecuritySettings = {
   pinLockEnabled: false,
-  pinCode: '1234',
+  pinCode: '',
   biometricsEnabled: false,
   autoLockMinutes: 15,
   localVaultEncrypted: true,
   clearClipboardOnLock: true,
   antiBruteForceLockout: true,
   maxFailedAttempts: 5,
-  recoveryKey: 'seyal-94f2-8a1c-3b7e-e5d0',
+  recoveryKey: '',
 };

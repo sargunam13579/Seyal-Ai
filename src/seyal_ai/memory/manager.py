@@ -14,6 +14,7 @@ import seyal_ai.platform.memory.manager as _canonical_manager
 sys.modules.setdefault("seyal_ai.memory.manager", _canonical_manager)
 
 MemoryManager = _canonical_manager.MemoryManager
+get_memory_manager = _canonical_manager.get_memory_manager
 _PREFERENCE_LEARNING_PATTERNS = _canonical_manager._PREFERENCE_LEARNING_PATTERNS
 
-__all__ = ["MemoryManager"]
+__all__ = ["MemoryManager", "get_memory_manager"]

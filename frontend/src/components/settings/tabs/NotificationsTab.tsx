@@ -1,14 +1,16 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Bell,
   Play,
   RotateCcw,
 } from 'lucide-react';
-import { useSeyalAi } from '../../../context/SeyalAiContext';
 import { api } from '../../../services/api';
+import { settingsApi } from '../../../services/api/settings';
 import {
   defaultNotifSettings,
   playChimePreset,
+  formatNotificationTimestamp,
+  isWithinQuietHours,
   MasterSoundCard,
   BannerDisplayCard,
   EventChannelsCard,
@@ -20,9 +22,28 @@ import type { NotificationSettings, NotificationHistoryItem } from './notificati
 
 export type { NotificationSettings };
 
-export const NotificationsTab: React.FC = () => {
-  const { activities } = useSeyalAi();
+function mapHistoryItems(rawItems: any[]): NotificationHistoryItem[] {
+  return rawItems.map((item: any, idx: number) => ({
+    id: String(item.id || `hist_${idx}`),
+    title: String(item.title || 'System Notification'),
+    detail: String(item.detail || ''),
+    timestamp: formatNotificationTimestamp(item.timestamp),
+    status: (
+      ['success', 'warning', 'error', 'info'].includes(item.status) ? item.status : 'info'
+    ) as NotificationHistoryItem['status'],
+    suppressed: Boolean(item.suppressed),
+    suppressed_reason: item.suppressed_reason || undefined,
+  }));
+}
 
+const DEBOUNCED_KEYS = new Set<keyof NotificationSettings>([
+  'soundVolume',
+  'toastDurationSeconds',
+  'quietHoursStart',
+  'quietHoursEnd',
+]);
+
+export const NotificationsTab: React.FC = () => {
   const [notifSettings, setNotifSettings] = useState<NotificationSettings>(() => {
     try {
       const saved = localStorage.getItem('seyal_notification_config');
@@ -37,56 +58,58 @@ export const NotificationsTab: React.FC = () => {
   });
 
   const [showTestToast, setShowTestToast] = useState(false);
+  const [testToastSubtitle, setTestToastSubtitle] = useState<string>('');
   const [webhookInput, setWebhookInput] = useState(() => notifSettings.webhookUrl || '');
   const [webhookSaved, setWebhookSaved] = useState(false);
   const [isTestingWebhook, setIsTestingWebhook] = useState(false);
   const [webhookStatusText, setWebhookStatusText] = useState<string | null>(null);
-  const testToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [historyItems, setHistoryItems] = useState<NotificationHistoryItem[]>([]);
 
-  // Local notification event history
-  const [historyItems, setHistoryItems] = useState<NotificationHistoryItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('seyal_notif_history');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: '1',
-        title: 'Laptop Introspection Completed',
-        detail: 'Discovered installed desktop applications and open GUI windows.',
-        timestamp: 'Just now',
-        status: 'success',
-      },
-      {
-        id: '2',
-        title: 'Voice Pipeline Ready',
-        detail: 'Bilingual Tamil & English speech model initialized.',
-        timestamp: '5m ago',
-        status: 'info',
-      },
-      {
-        id: '3',
-        title: 'Security Scope Verified',
-        detail: 'Terminal, Filesystem, and System Control tool grants active.',
-        timestamp: '15m ago',
-        status: 'success',
-      },
-    ];
-  });
+  const testToastTimerRef = useRef<number | null>(null);
+  const webhookStatusTimerRef = useRef<number | null>(null);
+  const debounceTimersRef = useRef<Record<string, number>>({});
 
-  // Keep history synced with recent workspace activities
+  // Load persisted notification preferences & history from backend on mount
   useEffect(() => {
-    if (activities && activities.length > 0) {
-      const latest = activities.slice(0, 5).map((act) => ({
-        id: act.id,
-        title: act.title,
-        detail: act.detail,
-        timestamp: new Date(act.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        status: (act.status === 'success' ? 'success' : act.status === 'error' ? 'error' : 'info') as any,
-      }));
-      setHistoryItems(latest);
-    }
-  }, [activities]);
+    let cancelled = false;
+
+    settingsApi
+      .getNotificationSettings()
+      .then((resp) => {
+        if (cancelled || !resp) return;
+        const merged = { ...defaultNotifSettings, ...resp } as NotificationSettings;
+        setNotifSettings(merged);
+        setWebhookInput(merged.webhookUrl || '');
+        try {
+          localStorage.setItem('seyal_notification_config', JSON.stringify(merged));
+        } catch {
+          // ignore
+        }
+      })
+      .catch((err) => console.warn('Could not load notification preferences:', err));
+
+    settingsApi
+      .getNotificationHistory(50)
+      .then((res) => {
+        if (cancelled) return;
+        const items = Array.isArray(res?.items) ? res.items : [];
+        setHistoryItems(mapHistoryItems(items));
+      })
+      .catch((err) => console.warn('Could not load notification history:', err));
+
+    return () => {
+      cancelled = true;
+      if (testToastTimerRef.current !== null) window.clearTimeout(testToastTimerRef.current);
+      if (webhookStatusTimerRef.current !== null) window.clearTimeout(webhookStatusTimerRef.current);
+      Object.values(debounceTimersRef.current).forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
+
+  const persistSettingPatch = useCallback((patch: Partial<NotificationSettings>) => {
+    void settingsApi.updateNotificationSettings(patch).catch((err) => {
+      console.warn('Failed to persist notification setting to backend:', err);
+    });
+  }, []);
 
   const updateNotifSetting = <K extends keyof NotificationSettings>(
     key: K,
@@ -101,6 +124,17 @@ export const NotificationsTab: React.FC = () => {
       }
       return updated;
     });
+
+    if (DEBOUNCED_KEYS.has(key)) {
+      const existing = debounceTimersRef.current[String(key)];
+      if (existing) window.clearTimeout(existing);
+      debounceTimersRef.current[String(key)] = window.setTimeout(() => {
+        persistSettingPatch({ [key]: value } as Partial<NotificationSettings>);
+        delete debounceTimersRef.current[String(key)];
+      }, 250);
+    } else {
+      persistSettingPatch({ [key]: value } as Partial<NotificationSettings>);
+    }
   };
 
   const handleRequestDesktopPermission = async () => {
@@ -115,15 +149,18 @@ export const NotificationsTab: React.FC = () => {
   };
 
   const handleSendTestNotification = () => {
-    // 1. Play auditory chime synthesizer
-    if (notifSettings.soundAlerts && !notifSettings.doNotDisturb) {
-      playChimePreset(notifSettings.soundPreset, (notifSettings.soundVolume || 80) / 100);
+    const inQuietHours = isWithinQuietHours(notifSettings);
+    const mutedByShield = notifSettings.doNotDisturb || inQuietHours;
+
+    // 1. Play auditory chime synthesizer (respects 0% volume, DND, and Quiet Hours)
+    if (notifSettings.soundAlerts && !mutedByShield) {
+      playChimePreset(notifSettings.soundPreset, (notifSettings.soundVolume ?? 80) / 100);
     }
 
-    // 2. Fire native desktop notification if granted
+    // 2. Fire native desktop notification if granted & not suppressed
     if (
       notifSettings.desktopNotifications &&
-      !notifSettings.doNotDisturb &&
+      !mutedByShield &&
       typeof window !== 'undefined' &&
       'Notification' in window &&
       Notification.permission === 'granted'
@@ -138,12 +175,36 @@ export const NotificationsTab: React.FC = () => {
       }
     }
 
-    // 3. Show in-app live test toast
+    // 3. Record test notification in persistent backend history
+    void settingsApi
+      .broadcastNotification({
+        title: 'Seyal AI Test Alert',
+        detail: `Autonomous agent test alert triggered (${notifSettings.soundPreset} sound preset).`,
+        status: 'info',
+        webhook_url:
+          notifSettings.webhookEnabled && notifSettings.webhookUrl ? notifSettings.webhookUrl : null,
+      })
+      .then(() => settingsApi.getNotificationHistory(50))
+      .then((res) => {
+        const items = Array.isArray(res?.items) ? res.items : [];
+        setHistoryItems(mapHistoryItems(items));
+      })
+      .catch((err) => console.warn('Could not record test notification:', err));
+
+    // 4. Show floating in-app live preview toast positioned according to bannerPosition
+    setTestToastSubtitle(
+      mutedByShield
+        ? notifSettings.doNotDisturb
+          ? 'Do Not Disturb is ON — sound & desktop popup were muted, audit event recorded.'
+          : `Quiet Hours (${notifSettings.quietHoursStart}–${notifSettings.quietHoursEnd}) active — sound & popup muted.`
+        : `Autonomous task alerts, auditory chimes (${notifSettings.soundPreset} @ ${notifSettings.soundVolume ?? 80}%), and banner cadence are active.`
+    );
     setShowTestToast(true);
-    if (testToastTimerRef.current) clearTimeout(testToastTimerRef.current);
-    testToastTimerRef.current = setTimeout(() => {
+    if (testToastTimerRef.current !== null) window.clearTimeout(testToastTimerRef.current);
+    testToastTimerRef.current = window.setTimeout(() => {
       setShowTestToast(false);
-    }, (notifSettings.toastDurationSeconds || 5) * 1000);
+      testToastTimerRef.current = null;
+    }, (notifSettings.toastDurationSeconds ?? 5) * 1000);
   };
 
   const handleTestWebhook = async () => {
@@ -162,22 +223,38 @@ export const NotificationsTab: React.FC = () => {
         setWebhookStatusText(`❌ Delivery failed: ${res.error || res.message}`);
       }
     } catch (e: any) {
-      setWebhookStatusText(`❌ Error: ${e.message}`);
+      setWebhookStatusText(`❌ Error: ${e?.response?.data?.detail || e?.message || e}`);
     } finally {
       setIsTestingWebhook(false);
-      setTimeout(() => setWebhookStatusText(null), 5000);
+      if (webhookStatusTimerRef.current !== null) window.clearTimeout(webhookStatusTimerRef.current);
+      webhookStatusTimerRef.current = window.setTimeout(() => {
+        setWebhookStatusText(null);
+        webhookStatusTimerRef.current = null;
+      }, 6000);
     }
   };
 
-  const handleClearHistory = () => {
+  const handleClearHistory = async () => {
     setHistoryItems([]);
     localStorage.removeItem('seyal_notif_history');
+    try {
+      await settingsApi.clearNotificationHistory();
+    } catch (err) {
+      console.warn('Failed to clear backend notification history:', err);
+    }
   };
 
   const handleRestoreDefaults = () => {
     setNotifSettings(defaultNotifSettings);
-    localStorage.removeItem('seyal_notification_config');
+    try {
+      localStorage.setItem('seyal_notification_config', JSON.stringify(defaultNotifSettings));
+    } catch {
+      // ignore
+    }
     setWebhookInput('');
+    void settingsApi.updateNotificationSettings(defaultNotifSettings).catch((err) => {
+      console.warn('Failed to restore default notification settings:', err);
+    });
   };
 
   const renderNotifToggle = (checked: boolean, onChange: (val: boolean) => void) => (
@@ -194,8 +271,44 @@ export const NotificationsTab: React.FC = () => {
     </button>
   );
 
+  const toastPositionClasses =
+    notifSettings.bannerPosition === 'bottom-right'
+      ? 'bottom-6 right-6'
+      : notifSettings.bannerPosition === 'top-center'
+        ? 'top-20 left-1/2 -translate-x-1/2'
+        : 'top-20 right-6';
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto custom-scrollbar animate-fadeIn">
+      {/* Positioned Floating Live Preview Toast */}
+      {showTestToast && (
+        <div
+          className={`fixed ${toastPositionClasses} z-50 max-w-md w-[calc(100%-2rem)] p-4 rounded-xl bg-[#0b1b36]/95 backdrop-blur-md border-2 border-cyan-400 text-white shadow-[0_8px_30px_rgba(0,240,255,0.4)] ring-2 ring-cyan-400/40 flex items-center justify-between gap-4 animate-fadeIn`}
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-cyan-400 text-slate-950 flex items-center justify-center font-bold text-sm shrink-0 shadow-md">
+              ✓
+            </div>
+            <div>
+              <div className="text-xs font-bold text-white flex items-center gap-2">
+                <span>Seyal AI Notification Preview</span>
+                <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 font-mono">
+                  {notifSettings.bannerPosition.toUpperCase()}
+                </span>
+              </div>
+              <div className="text-[11px] text-cyan-100/90 mt-0.5">{testToastSubtitle}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowTestToast(false)}
+            className="px-2.5 py-1 rounded-lg bg-cyan-950/60 hover:bg-cyan-900 border border-cyan-500/40 text-xs text-cyan-200 cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* Top Sticky Header */}
       <div className="px-8 py-5 border-b border-cyan-500/20 shrink-0 sticky top-0 bg-[#080e1d]/95 backdrop-blur-md z-40 flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -240,35 +353,6 @@ export const NotificationsTab: React.FC = () => {
 
       {/* Content Area */}
       <div className="p-8 sm:p-10 space-y-6 w-full max-w-5xl">
-        {/* Floating In-App Live Test Toast */}
-        {showTestToast && (
-          <div className="p-4 rounded-xl bg-[#0b1b36] border-2 border-cyan-400 text-white shadow-[0_8px_30px_rgba(0,240,255,0.4)] ring-2 ring-cyan-400/40 flex items-center justify-between gap-4 animate-fadeIn">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-full bg-cyan-400 text-slate-950 flex items-center justify-center font-bold text-sm shrink-0 shadow-md">
-                ✓
-              </div>
-              <div>
-                <div className="text-xs font-bold text-white flex items-center gap-2">
-                  <span>Seyal AI Notification Preview</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 font-mono">
-                    OPERATIONAL
-                  </span>
-                </div>
-                <div className="text-[11px] text-cyan-100/90 mt-0.5">
-                  Autonomous task alerts, auditory cyber chimes ({notifSettings.soundPreset}), and vision shield protection are fully active.
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowTestToast(false)}
-              className="px-2.5 py-1 rounded-lg bg-cyan-950/60 hover:bg-cyan-900 border border-cyan-500/40 text-xs text-cyan-200 cursor-pointer"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
         {/* 1. Master Controls & Auditory Sound Themes */}
         <MasterSoundCard
           notifSettings={notifSettings}

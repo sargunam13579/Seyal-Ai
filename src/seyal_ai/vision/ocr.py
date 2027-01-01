@@ -7,9 +7,11 @@ and active application windows.
 
 from __future__ import annotations
 
+import atexit
 import json
 import platform
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -70,6 +72,24 @@ class ScreenOCR:
         self._cache: dict[str, tuple[float, list[TextBlock]]] = {}  # path -> (mtime, blocks)
         self._worker_proc: subprocess.Popen | None = None
         self._worker_failed: bool = False
+        atexit.register(self.close)
+
+    def close(self) -> None:
+        """Cleanly terminate the persistent WinRT OCR PowerShell worker."""
+        proc = self._worker_proc
+        self._worker_proc = None
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None and proc.stdin:
+                proc.stdin.write("QUIT\n")
+                proc.stdin.flush()
+                proc.wait(timeout=1.5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
     def _ensure_worker(self) -> subprocess.Popen | None:
         """Start or return the persistent WinRT OCR PowerShell worker."""
@@ -83,9 +103,24 @@ class ScreenOCR:
 
         try:
             ps_worker_script = (
+                "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n"
                 "[Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null\n"
                 "[Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null\n"
+                "[Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null\n"
                 "[Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null\n"
+                "[Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null\n"
+                "[Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime] | Out-Null\n"
+                "[Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null\n"
+                "$asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {\n"
+                "    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and\n"
+                "    $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'\n"
+                "})[0]\n"
+                "function Await-WinRT($WinRtTask, $ResultType) {\n"
+                "    $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)\n"
+                "    $netTask = $asTask.Invoke($null, @($WinRtTask))\n"
+                "    $netTask.Wait(-1) | Out-Null\n"
+                "    return $netTask.Result\n"
+                "}\n"
                 "$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()\n"
                 "if (-not $engine) {\n"
                 "    $lang = [Windows.Globalization.Language]::new('en-US')\n"
@@ -94,16 +129,17 @@ class ScreenOCR:
                 'Write-Output "READY"\n'
                 "while ($path = [Console]::ReadLine()) {\n"
                 '    if ($path -eq "QUIT") { break }\n'
-                "    if (-not (Test-Path $path)) {\n"
+                "    if (-not (Test-Path -LiteralPath $path)) {\n"
                 '        Write-Output "[]"\n'
                 "        continue\n"
                 "    }\n"
+                "    $stream = $null\n"
                 "    try {\n"
-                "        $file = [System.IO.File]::OpenRead($path)\n"
-                "        $stream = $file.AsRandomAccessStream()\n"
-                "        $decoder = [Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream).GetAwaiter().GetResult()\n"
-                "        $bitmap = $decoder.GetSoftwareBitmapAsync().GetAwaiter().GetResult()\n"
-                "        $result = $engine.RecognizeAsync($bitmap).GetAwaiter().GetResult()\n"
+                "        $storageFile = Await-WinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])\n"
+                "        $stream = Await-WinRT ($storageFile.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])\n"
+                "        $decoder = Await-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])\n"
+                "        $bitmap = Await-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])\n"
+                "        $result = Await-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])\n"
                 "        $items = [System.Collections.Generic.List[PSObject]]::new()\n"
                 "        $lineNum = 1\n"
                 "        foreach ($line in $result.Lines) {\n"
@@ -120,8 +156,6 @@ class ScreenOCR:
                 "            }\n"
                 "            $lineNum++\n"
                 "        }\n"
-                "        $stream.Dispose()\n"
-                "        $file.Dispose()\n"
                 "        if ($items.Count -eq 0) {\n"
                 '            Write-Output "[]"\n'
                 "        } else {\n"
@@ -129,6 +163,8 @@ class ScreenOCR:
                 "        }\n"
                 "    } catch {\n"
                 '        Write-Output "[]"\n'
+                "    } finally {\n"
+                "        if ($stream) { $stream.Dispose() }\n"
                 "    }\n"
                 "}\n"
             )
@@ -215,23 +251,38 @@ class ScreenOCR:
                 self._worker_proc = None
 
         # Fallback Path: Direct one-off PowerShell call
+        safe_ps_path = image_path.replace("'", "''")
         ps_script = f"""
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime
         [Windows.Globalization.Language, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null
         [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null
+        [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null
         [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null
+        [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType = WindowsRuntime] | Out-Null
+        [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime] | Out-Null
+        [Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime] | Out-Null
+        $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {{
+            $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and
+            $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+        }})[0]
+        function Await-WinRT($WinRtTask, $ResultType) {{
+            $asTask = $asTaskGeneric.MakeGenericMethod($ResultType)
+            $netTask = $asTask.Invoke($null, @($WinRtTask))
+            $netTask.Wait(-1) | Out-Null
+            return $netTask.Result
+        }}
 
-        $path = '{image_path}'
-        $file = [System.IO.File]::OpenRead($path)
-        $stream = $file.AsRandomAccessStream()
-        $decOp = [Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)
-        $decoder = $decOp.GetAwaiter().GetResult()
-        $bitmap = $decoder.GetSoftwareBitmapAsync().GetAwaiter().GetResult()
+        $path = '{safe_ps_path}'
+        $storageFile = Await-WinRT ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+        $stream = Await-WinRT ($storageFile.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+        $decoder = Await-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $bitmap = Await-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
         $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
         if (-not $engine) {{
             $lang = [Windows.Globalization.Language]::new('en-US')
             $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang)
         }}
-        $result = $engine.RecognizeAsync($bitmap).GetAwaiter().GetResult()
+        $result = Await-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
 
         $items = @()
         $lineNum = 1
@@ -250,7 +301,6 @@ class ScreenOCR:
             $lineNum++
         }}
         $stream.Dispose()
-        $file.Dispose()
         $items | ConvertTo-Json -Compress
         """
 
@@ -312,31 +362,54 @@ class ScreenOCR:
 
         return blocks
 
-    async def recognize(self, image_input: str | Path | Image.Image) -> OCRResult:
+    async def recognize(
+        self,
+        image_input: str | Path | Image.Image,
+        allow_uia_fallback: bool = True,
+    ) -> OCRResult:
         """
         Perform OCR on a screenshot path or PIL image.
+
+        Args:
+            image_input: Path to an image file or a PIL Image instance.
+            allow_uia_fallback: If False, never fall back to Windows UIA foreground
+                window text scraping (required for camera/external photo frames).
         """
         start_time = time.time()
         blocks: list[TextBlock] = []
 
-        # Resolve file path
+        # Resolve file path (use unique temp file for PIL images to avoid Windows lock races)
+        temp_file_to_delete: Path | None = None
         if isinstance(image_input, (str, Path)):
             img_path = str(Path(image_input).resolve())
         else:
-            # Save temporary image for OCR
             from seyal_ai.core.config import get_settings
 
-            temp_path = get_settings().resolved_data_dir / "cache" / "ocr_temp.png"
-            temp_path.parent.mkdir(parents=True, exist_ok=True)
-            image_input.save(str(temp_path), "PNG")
-            img_path = str(temp_path)
+            cache_dir = get_settings().resolved_data_dir / "cache"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            prefix = "ocr_" if allow_uia_fallback else "ocr_ext_"
+            with tempfile.NamedTemporaryFile(
+                dir=str(cache_dir), prefix=prefix, suffix=".png", delete=False
+            ) as tmp_f:
+                img_path = tmp_f.name
+                temp_file_to_delete = Path(img_path)
+            image_input.save(img_path, "PNG")
+            self._cache.pop(img_path, None)
 
-        # Tier 1: Windows Native Media OCR
-        blocks = self._ocr_via_windows_media_ocr(img_path)
+        try:
+            # Tier 1: Windows Native Media OCR
+            blocks = self._ocr_via_windows_media_ocr(img_path)
 
-        # Tier 2: UIA Text fallback if Media OCR returned nothing
-        if not blocks:
-            blocks = self._ocr_via_uia_text()
+            # Tier 2: UIA Text fallback if Media OCR returned nothing (screen mode only)
+            if not blocks and allow_uia_fallback:
+                blocks = self._ocr_via_uia_text()
+        finally:
+            if temp_file_to_delete is not None:
+                self._cache.pop(img_path, None)
+                try:
+                    temp_file_to_delete.unlink(missing_ok=True)
+                except Exception:
+                    pass
 
         # Build full text
         full_text_lines: list[str] = []

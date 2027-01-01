@@ -26,6 +26,7 @@ export interface UserAccountMenuProps {
   onAddAccount: () => void;
   onSignOut: () => void;
   className?: string;
+  accountsFlyoutSide?: 'left' | 'right';
 }
 
 export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
@@ -43,6 +44,7 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
   onAddAccount,
   onSignOut,
   className = '',
+  accountsFlyoutSide = 'right',
 }) => {
   const [isAccountsPopupOpen, setIsAccountsPopupOpen] = useState(false);
 
@@ -94,7 +96,9 @@ export const UserAccountMenu: React.FC<UserAccountMenuProps> = ({
           <div
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            className="absolute left-full top-0 ml-2.5 w-[265px] bg-[#1c1e22] border border-slate-700/90 rounded-2xl p-3 shadow-2xl z-[120] animate-fade-in backdrop-blur-2xl text-slate-100"
+            className={`absolute top-0 w-[265px] bg-[#1c1e22] border border-slate-700/90 rounded-2xl p-3 shadow-2xl z-[120] animate-fade-in backdrop-blur-2xl text-slate-100 ${
+              accountsFlyoutSide === 'left' ? 'right-full mr-2.5' : 'left-full ml-2.5'
+            }`}
           >
             {/* Top Row: User Icon & Email */}
             <div className="flex items-center gap-2 px-1.5 py-1 text-xs text-slate-300">

@@ -57,8 +57,52 @@ class MemoryStorage:
     def _ensure_dir(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
 
+    def _encrypt_payload(self, plaintext_json: str) -> str:
+        """Encrypt memory JSON using AES-256-GCM when encryption_enabled is active."""
+        try:
+            if not get_settings().security.encryption_enabled:
+                return plaintext_json
+            import base64
+            import secrets as _secrets
+
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+            from seyal_ai.platform.security.crypto import KeyManager
+
+            key = KeyManager(self._path.parent / "keys").get_or_create_master_key()
+            nonce = _secrets.token_bytes(12)
+            ct = AESGCM(key).encrypt(nonce, plaintext_json.encode("utf-8"), None)
+            envelope = {
+                "version": "2.0-enc",
+                "encrypted": True,
+                "alg": "AES-256-GCM",
+                "payload": base64.b64encode(nonce + ct).decode("ascii"),
+            }
+            return json.dumps(envelope, indent=2)
+        except Exception as err:
+            log.warning("Memory encryption skipped (fallback to plaintext): %s", err)
+            return plaintext_json
+
+    def _decrypt_payload(self, raw_text: str) -> dict[str, Any]:
+        """Parse either AES-256-GCM encrypted envelope or legacy plaintext JSON."""
+        data = json.loads(raw_text)
+        if isinstance(data, dict) and data.get("encrypted") and data.get("payload"):
+            import base64
+
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+            from seyal_ai.platform.security.crypto import KeyManager
+
+            key = KeyManager(self._path.parent / "keys").get_or_create_master_key()
+            raw = base64.b64decode(str(data["payload"]).encode("ascii"))
+            nonce, ct = raw[:12], raw[12:]
+            decrypted = AESGCM(key).decrypt(nonce, ct, None).decode("utf-8")
+            parsed = json.loads(decrypted)
+            return parsed if isinstance(parsed, dict) else {}
+        return data if isinstance(data, dict) else {}
+
     def load(self) -> None:
-        """Load records synchronously from disk."""
+        """Load records synchronously from disk (supports encrypted and legacy plaintext files)."""
         if not self._path.exists():
             self._records = {}
             self._loaded = True
@@ -66,7 +110,7 @@ class MemoryStorage:
 
         try:
             raw = self._path.read_text(encoding="utf-8")
-            data = json.loads(raw)
+            data = self._decrypt_payload(raw)
             self._records = {
                 item["id"]: MemoryRecord.from_dict(item)
                 for item in data.get("records", [])
@@ -95,7 +139,8 @@ class MemoryStorage:
                 "records": [r.to_dict() for r in self._records.values()],
             }
             temp_path = self._path.with_suffix(f".tmp.{os.getpid()}")
-            temp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            serialized = self._encrypt_payload(json.dumps(payload, indent=2))
+            temp_path.write_text(serialized, encoding="utf-8")
 
             # Windows Defender or file indexers may momentarily hold a read lock.
             # Retry atomic replace with exponential backoff.
@@ -192,18 +237,17 @@ class MemoryStorage:
             except Exception as emb_err:
                 log.debug("Vector embedding computation notice: %s", emb_err)
 
-            self.save()
+            await asyncio.to_thread(self.save)
             log.info("Stored memory [%s] '%s'", category.value, clean_key)
             return record
 
     async def get(self, record_id: str) -> MemoryRecord | None:
-        """Retrieve a record by ID."""
+        """Retrieve a record by ID without forcing a full disk rewrite on read."""
         await self.ensure_loaded()
         async with self._lock:
             rec = self._records.get(record_id)
             if rec:
                 rec.record_access()
-                self.save()
             return rec
 
     async def find_by_key(
@@ -221,7 +265,6 @@ class MemoryStorage:
                     continue
                 if rec.key.lower() == clean_key:
                     rec.record_access()
-                    self.save()
                     return rec
             return None
 
@@ -265,7 +308,7 @@ class MemoryStorage:
             if record_id_or_key in self._records:
                 del self._records[record_id_or_key]
                 self._vector_store.evict(record_id_or_key)
-                self.save()
+                await asyncio.to_thread(self.save)
                 return True
 
             # Try by key
@@ -275,7 +318,7 @@ class MemoryStorage:
                 for rid in to_delete:
                     del self._records[rid]
                     self._vector_store.evict(rid)
-                self.save()
+                await asyncio.to_thread(self.save)
                 return True
 
             return False
@@ -295,7 +338,7 @@ class MemoryStorage:
                 self._records.clear()
                 self._vector_store.clear()
 
-            self.save()
+            await asyncio.to_thread(self.save)
             log.info("Cleared %d memory records (category=%s)", count, category)
             return count
 

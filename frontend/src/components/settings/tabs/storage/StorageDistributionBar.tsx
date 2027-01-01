@@ -40,26 +40,34 @@ export const StorageDistributionBar: React.FC<StorageDistributionBarProps> = ({
 
       {/* Segmented Progress Bar */}
       <div className="w-full h-3 rounded-full bg-slate-950 overflow-hidden flex border border-slate-800/80 p-0.5 gap-0.5">
-        <div
-          className="h-full bg-amber-400 rounded-l-full transition-all duration-500"
-          style={{ width: `${Math.max(2, parseFloat(pVision))}%` }}
-          title={`Vision Snapshots: ${visionSize.toFixed(1)} MB (${pVision}%)`}
-        />
-        <div
-          className="h-full bg-cyan-400 transition-all duration-500"
-          style={{ width: `${Math.max(2, parseFloat(pVector))}%` }}
-          title={`Vector DB: ${vectorSize.toFixed(1)} MB (${pVector}%)`}
-        />
-        <div
-          className="h-full bg-emerald-400 transition-all duration-500"
-          style={{ width: `${Math.max(2, parseFloat(pAudio))}%` }}
-          title={`Audio Synthesis: ${audioSize.toFixed(1)} MB (${pAudio}%)`}
-        />
-        <div
-          className="h-full bg-indigo-400 rounded-r-full transition-all duration-500"
-          style={{ width: `${Math.max(2, parseFloat(pLogs))}%` }}
-          title={`Task Logs: ${logsSize.toFixed(1)} MB (${pLogs}%)`}
-        />
+        {visionSize > 0 && (
+          <div
+            className="h-full bg-amber-400 rounded-l-full transition-all duration-500"
+            style={{ width: `${Math.max(2, parseFloat(pVision))}%` }}
+            title={`Vision Snapshots: ${visionSize.toFixed(2)} MB (${pVision}%)`}
+          />
+        )}
+        {vectorSize > 0 && (
+          <div
+            className="h-full bg-cyan-400 transition-all duration-500"
+            style={{ width: `${Math.max(2, parseFloat(pVector))}%` }}
+            title={`Vector DB: ${vectorSize.toFixed(2)} MB (${pVector}%)`}
+          />
+        )}
+        {audioSize > 0 && (
+          <div
+            className="h-full bg-emerald-400 transition-all duration-500"
+            style={{ width: `${Math.max(2, parseFloat(pAudio))}%` }}
+            title={`Audio Synthesis: ${audioSize.toFixed(2)} MB (${pAudio}%)`}
+          />
+        )}
+        {logsSize > 0 && (
+          <div
+            className="h-full bg-indigo-400 rounded-r-full transition-all duration-500"
+            style={{ width: `${Math.max(2, parseFloat(pLogs))}%` }}
+            title={`Task Logs: ${logsSize.toFixed(2)} MB (${pLogs}%)`}
+          />
+        )}
       </div>
 
       {/* Legend Items */}

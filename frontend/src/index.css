@@ -35,6 +35,69 @@
   --font-mono: "Fira Code", monospace;
 }
 
+/* Live Theme Presets */
+:root[data-theme="oled-black"] {
+  --bg-primary: #000000;
+  --bg-secondary: #050507;
+  --bg-tertiary: #0b0c10;
+  --panel: rgba(4, 4, 6, 0.92);
+  --panel-hover: rgba(14, 14, 18, 0.96);
+}
+
+:root[data-theme="oled-black"] body {
+  background: #000000 !important;
+}
+
+:root[data-theme="deep-slate"] {
+  --bg-primary: #0f172a;
+  --bg-secondary: #1e293b;
+  --bg-tertiary: #263348;
+  --panel: rgba(30, 41, 59, 0.85);
+  --panel-hover: rgba(41, 55, 78, 0.95);
+}
+
+:root[data-theme="deep-slate"] body {
+  background: linear-gradient(180deg, #152036 0%, #0f172a 100%) !important;
+}
+
+/* Live Accent Color Tones */
+:root[data-accent="emerald"] {
+  --cyan: #34d399;
+  --cyan-bright: #10b981;
+  --border: rgba(52, 211, 153, 0.22);
+  --border-hover: rgba(16, 185, 129, 0.5);
+  --shadow-glow: 0 0 30px rgba(16, 185, 129, 0.16);
+}
+
+:root[data-accent="violet"] {
+  --cyan: #a78bfa;
+  --cyan-bright: #8b5cf6;
+  --border: rgba(167, 139, 250, 0.22);
+  --border-hover: rgba(139, 92, 246, 0.5);
+  --shadow-glow: 0 0 30px rgba(139, 92, 246, 0.16);
+}
+
+:root[data-accent="amber"] {
+  --cyan: #fbbf24;
+  --cyan-bright: #f59e0b;
+  --border: rgba(251, 191, 36, 0.22);
+  --border-hover: rgba(245, 158, 11, 0.5);
+  --shadow-glow: 0 0 30px rgba(245, 158, 11, 0.16);
+}
+
+/* Live UI Density Scale */
+:root[data-density="compact"] {
+  font-size: 14px;
+}
+
+:root[data-density="standard"] {
+  font-size: 16px;
+}
+
+:root[data-density="spacious"] {
+  font-size: 17.5px;
+}
+
 
 /* ============================================================
    RESET

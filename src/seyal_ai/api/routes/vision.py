@@ -10,12 +10,14 @@ Provides REST endpoints for:
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
 from seyal_ai.vision.analyzer import ScreenAnalyzer
+from seyal_ai.vision.camera import get_camera_vision_engine
 from seyal_ai.vision.privacy import ScreenPermissionMode
 
 router = APIRouter(prefix="/vision", tags=["Vision & Screen"])
@@ -40,6 +42,45 @@ class PrivacyUpdateRequest(BaseModel):
     mode: str | None = None
     add_sensitive_pattern: str | None = None
     remove_sensitive_pattern: str | None = None
+
+
+class CameraAnalyzeRequest(BaseModel):
+    image_base64: str | None = None
+    capture_local: bool = False
+    camera_index: int = Field(default=0, ge=0, le=10)
+    detect_objects: bool = True
+    track_objects: bool = True
+    scan_codes: bool = True
+    extract_ocr: bool = False
+    confidence: float = Field(default=0.35, ge=0.05, le=0.95)
+
+
+class CameraAskRequest(BaseModel):
+    question: str = "What do you see in front of the camera?"
+    image_base64: str | None = None
+    capture_local: bool = False
+    camera_index: int = Field(default=0, ge=0, le=10)
+
+
+def _get_permission_engine(request: Request) -> Any:
+    from seyal_ai.security.permissions import get_permission_engine
+
+    settings = getattr(request.app.state, "settings", None)
+    perm_storage = settings.resolved_data_dir / "permissions.json" if settings is not None else None
+    return get_permission_engine(storage_path=perm_storage)
+
+
+def _enforce_camera_permission(request: Request, accessor: str = "Camera Vision Studio") -> None:
+    from seyal_ai.security.permissions import PermissionScope
+
+    perm_engine = _get_permission_engine(request)
+    status = perm_engine.get_scope_status(PermissionScope.CAMERA)
+    if status is not None and (status.mode == "block" or not status.granted):
+        raise HTTPException(
+            status_code=403,
+            detail="Camera permission is blocked in Settings -> Permissions.",
+        )
+    perm_engine.record_access(PermissionScope.CAMERA, accessor=accessor)
 
 
 @router.get("/screen/describe")
@@ -157,3 +198,71 @@ async def get_screen_logs(limit: int = Query(default=50, ge=1, le=200)) -> list[
         }
         for item in logs
     ]
+
+
+# ---------------------------------------------------------------------------
+# Camera Vision Studio (JARVIS Live Camera)
+# ---------------------------------------------------------------------------
+
+
+@router.get("/camera/status")
+async def get_camera_status(request: Request) -> dict[str, Any]:
+    """Return Camera Vision Studio capability status and camera permission state."""
+    from seyal_ai.security.permissions import PermissionScope
+
+    engine = get_camera_vision_engine()
+    info = await asyncio.to_thread(engine.get_status)
+
+    perm_engine = _get_permission_engine(request)
+    cam_status = perm_engine.get_scope_status(PermissionScope.CAMERA)
+    info["camera_permission"] = {
+        "mode": cam_status.mode if cam_status is not None else "allow",
+        "granted": bool(cam_status.granted) if cam_status is not None else True,
+    }
+    return info
+
+
+@router.post("/camera/analyze")
+async def analyze_camera_frame(req: CameraAnalyzeRequest, request: Request) -> dict[str, Any]:
+    """Detect & track objects, scan QR/barcodes, and optionally run OCR on a camera frame."""
+    _enforce_camera_permission(request, accessor="Camera Vision Studio")
+    engine = get_camera_vision_engine()
+    result = await engine.analyze_frame(
+        image_base64=req.image_base64,
+        capture_local=req.capture_local,
+        camera_index=req.camera_index,
+        detect_objects=req.detect_objects,
+        track_objects=req.track_objects,
+        scan_codes=req.scan_codes,
+        extract_ocr=req.extract_ocr,
+        confidence=req.confidence,
+    )
+    if not result.success:
+        raise HTTPException(status_code=400, detail=result.error or "Camera analysis failed.")
+    return result.to_dict()
+
+
+@router.post("/camera/ask")
+async def ask_camera_vision(req: CameraAskRequest, request: Request) -> dict[str, Any]:
+    """Google-Lens style multimodal question answering over the current camera frame."""
+    _enforce_camera_permission(request, accessor="Camera Vision Studio")
+    engine = get_camera_vision_engine()
+    brain = getattr(request.app.state, "brain", None)
+    router_obj = getattr(brain, "_router", None) if brain is not None else None
+    result = await engine.ask_about_frame(
+        question=req.question,
+        image_base64=req.image_base64,
+        capture_local=req.capture_local,
+        camera_index=req.camera_index,
+        router=router_obj,
+    )
+    if not result.get("success"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "Camera Q&A failed.")
+    return result
+
+
+@router.post("/camera/reset")
+async def reset_camera_tracker() -> dict[str, Any]:
+    """Reset active ByteTrack / IoU object tracking state."""
+    get_camera_vision_engine().reset_tracker()
+    return {"status": "reset"}

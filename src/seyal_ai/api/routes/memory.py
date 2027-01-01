@@ -16,12 +16,12 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from seyal_ai.memory.manager import MemoryManager
+from seyal_ai.memory.manager import get_memory_manager
 from seyal_ai.memory.types import MemoryCategory, PrivacyLevel
 
 router = APIRouter(prefix="/memory", tags=["Memory & Context"])
 
-_memory_manager = MemoryManager()
+_memory_manager = get_memory_manager()
 
 
 class CreateMemoryRequest(BaseModel):

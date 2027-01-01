@@ -7,6 +7,7 @@ applies retries on safe failures, interpolates dynamic arguments, and verifies r
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable, Coroutine
 from typing import Any
@@ -48,6 +49,7 @@ class PlanExecutionEngine:
         retry_system: RetrySystem | None = None,
         verifier: ResultVerifier | None = None,
         clarification_callback: Callable[[str], Coroutine[Any, Any, str]] | None = None,
+        confirmation_callback: Callable[[PlanStep], Coroutine[Any, Any, bool]] | None = None,
     ) -> None:
         self.tool_selector = tool_selector or ToolSelector()
         self.tool_executor = tool_executor
@@ -56,6 +58,7 @@ class PlanExecutionEngine:
         self.retry_system = retry_system or RetrySystem()
         self.verifier = verifier or ResultVerifier()
         self.clarification_callback = clarification_callback
+        self.confirmation_callback = confirmation_callback
 
     async def execute_plan(
         self,
@@ -63,7 +66,8 @@ class PlanExecutionEngine:
         token: CancellationToken | None = None,
     ) -> ExecutionResult:
         """
-        Execute all steps of a Plan until completion, failure, or cancellation.
+        Execute all steps of a Plan following dependency order (DAG waves)
+        until completion, verification, failure, or cancellation.
         """
         plan.status = PlanStatus.IN_PROGRESS
         plan.started_at = time.time()
@@ -73,38 +77,94 @@ class PlanExecutionEngine:
         log.info("Starting execution of Plan [%s] with %d steps", plan.plan_id, plan.total_steps)
 
         try:
-            for index, step in enumerate(plan.steps):
-                plan.current_step_index = index
+            # Map both step_id and 'step_<order>' aliases for dependency resolution
+            id_to_step: dict[str, PlanStep] = {}
+            for s in plan.steps:
+                id_to_step[s.step_id] = s
+                id_to_step[f"step_{s.order}"] = s
 
-                # 1. Check cancellation token
+            executed_count = sum(1 for s in plan.steps if s.status == StepStatus.COMPLETED)
+
+            while True:
                 if token:
                     token.check()
 
-                # 2. Execute individual step with retries & confirmations
-                step_success = await self._execute_step(plan, step, token)
-                if not step_success:
-                    plan.status = PlanStatus.FAILED
-                    plan.error = step.error or f"Step {step.order} failed"
-                    self.progress_tracker.complete_tracking(plan, success=False, final_message=plan.error)
-                    duration = time.time() - start_time
-                    return ExecutionResult(
-                        success=False,
-                        plan_id=plan.plan_id,
-                        goal=plan.goal.description,
-                        final_output=f"Plan failed at step {step.order}: {step.error}",
-                        steps_executed=index + 1,
-                        total_steps=plan.total_steps,
-                        duration_seconds=duration,
-                        error=step.error,
-                        context_variables=plan.context_variables,
+                remaining = [s for s in plan.steps if s.status != StepStatus.COMPLETED]
+                if not remaining:
+                    break
+
+                # Find ready steps whose declared dependencies have all completed
+                ready_steps: list[PlanStep] = []
+                for step in remaining:
+                    deps_met = True
+                    for dep_ref in step.dependencies:
+                        dep_step = id_to_step.get(dep_ref)
+                        if dep_step is None or dep_step.status != StepStatus.COMPLETED:
+                            deps_met = False
+                            break
+                    if deps_met:
+                        ready_steps.append(step)
+
+                if not ready_steps:
+                    raise RuntimeError(
+                        "Cyclic or unsatisfied step dependencies prevent plan progress."
                     )
 
-            # 3. Overall Plan Verification
+                # Execute ready wave (concurrently when independent branches are ready)
+                if len(ready_steps) == 1:
+                    step = ready_steps[0]
+                    plan.current_step_index = max(0, step.order - 1)
+                    results = [await self._execute_step(plan, step, token)]
+                else:
+                    plan.current_step_index = max(0, ready_steps[0].order - 1)
+                    results = list(
+                        await asyncio.gather(
+                            *(self._execute_step(plan, s, token) for s in ready_steps)
+                        )
+                    )
+
+                for step, step_success in zip(ready_steps, results, strict=True):
+                    executed_count += 1
+                    if not step_success:
+                        if plan.status != PlanStatus.PAUSED:
+                            plan.status = PlanStatus.FAILED
+                        plan.error = step.error or f"Step {step.order} did not complete"
+                        self.progress_tracker.complete_tracking(plan, success=False, final_message=plan.error)
+                        duration = time.time() - start_time
+                        return ExecutionResult(
+                            success=False,
+                            plan_id=plan.plan_id,
+                            goal=plan.goal.description,
+                            final_output=f"Plan stopped at step {step.order}: {plan.error}",
+                            steps_executed=executed_count,
+                            total_steps=plan.total_steps,
+                            duration_seconds=duration,
+                            error=plan.error,
+                            context_variables=plan.context_variables,
+                        )
+
+            # 3. Overall Plan Verification (must pass to mark COMPLETED)
+            overall_verif = self.verifier.verify_plan_completion(plan)
+            duration = time.time() - start_time
+            if not overall_verif.verified:
+                plan.status = PlanStatus.FAILED
+                plan.error = overall_verif.details
+                self.progress_tracker.complete_tracking(plan, success=False, final_message=overall_verif.details)
+                return ExecutionResult(
+                    success=False,
+                    plan_id=plan.plan_id,
+                    goal=plan.goal.description,
+                    final_output=f"Plan verification failed: {overall_verif.details}",
+                    steps_executed=executed_count,
+                    total_steps=plan.total_steps,
+                    duration_seconds=duration,
+                    verification=overall_verif,
+                    error=overall_verif.details,
+                    context_variables=plan.context_variables,
+                )
+
             plan.status = PlanStatus.COMPLETED
             plan.completed_at = time.time()
-            duration = plan.completed_at - start_time
-            overall_verif = self.verifier.verify_plan_completion(plan)
-
             final_msg = f"Task completed successfully in {duration:.2f}s."
             self.progress_tracker.complete_tracking(plan, success=True, final_message=final_msg)
 
@@ -171,29 +231,57 @@ class PlanExecutionEngine:
         self.progress_tracker.update_step_started(plan, step)
 
         # A. Clarification Check
-        if step.requires_clarification:
+        clarif_key = f"clarification_{step.step_id}"
+        if step.requires_clarification and clarif_key not in plan.context_variables:
             step.status = StepStatus.AWAITING_CLARIFICATION
             if self.clarification_callback and step.clarification_question:
                 clarified_ans = await self.clarification_callback(step.clarification_question)
-                plan.context_variables[f"clarification_{step.step_id}"] = clarified_ans
+                plan.context_variables[clarif_key] = clarified_ans
                 step.status = StepStatus.RUNNING
             else:
-                log.info("Step %s requires clarification from user: %s", step.step_id, step.clarification_question)
+                question = step.clarification_question or f"Clarification required for step {step.order}: {step.description}"
+                log.info("Step %s paused awaiting clarification: %s", step.step_id, question)
+                step.error = question
+                plan.status = PlanStatus.PAUSED
+                return False
 
         # B. Confirmation Check for Risky Steps
         if step.requires_confirmation:
-            step.status = StepStatus.AWAITING_CONFIRMATION
-            log.info("Step %d requires confirmation: %s", step.order, step.confirmation_prompt)
-            prompt_text = step.confirmation_prompt or f"Proceed with step: {step.description}?"
-            self.confirmation_manager.create_confirmation(
-                action=ConfirmationAction.EXECUTE_TOOL,
-                prompt_message=prompt_text,
-                payload={"step_id": step.step_id, "plan_id": plan.plan_id},
+            already_confirmed = (
+                plan.permission_state in ("granted", "auto_granted")
+                or plan.context_variables.get(f"confirmed_{step.step_id}") is True
             )
-            step.status = StepStatus.RUNNING
+            if not already_confirmed:
+                step.status = StepStatus.AWAITING_CONFIRMATION
+                prompt_text = step.confirmation_prompt or f"Proceed with step: {step.description}?"
+                log.info("Step %d requires confirmation: %s", step.order, prompt_text)
+                if self.confirmation_callback is not None:
+                    approved = await self.confirmation_callback(step)
+                    if not approved:
+                        step.status = StepStatus.CANCELLED
+                        step.error = "Confirmation denied by user."
+                        return False
+                    plan.context_variables[f"confirmed_{step.step_id}"] = True
+                    step.status = StepStatus.RUNNING
+                else:
+                    def _grant_step(payload: dict[str, Any]) -> str:
+                        plan.context_variables[f"confirmed_{payload['step_id']}"] = True
+                        return f"Confirmed step {step.order}."
 
-        # C. Step Execution Loop (with Retries)
-        while step.retry_count <= step.max_retries:
+                    self.confirmation_manager.create_confirmation(
+                        action=ConfirmationAction.EXECUTE_TOOL,
+                        prompt_message=prompt_text,
+                        payload={"step_id": step.step_id, "plan_id": plan.plan_id},
+                        on_confirm=_grant_step,
+                    )
+                    step.error = f"Awaiting confirmation: {prompt_text}"
+                    plan.status = PlanStatus.PAUSED
+                    return False
+
+        # C. Step Execution Loop (with Retries & Tool Fallbacks)
+        fallback_pending = False
+        while step.retry_count <= step.max_retries or fallback_pending:
+            fallback_pending = False
             if token:
                 token.check()
 
@@ -205,16 +293,20 @@ class PlanExecutionEngine:
                 tool = self.tool_selector.select_tool_for_step(step)
 
                 step_output: Any = None
-                if tool and self.tool_executor:
+                if self.tool_executor is not None:
+                    if tool is None:
+                        raise RuntimeError(
+                            f"No registered tool matched step {step.order} ({step.tool_name or step.description})"
+                        )
                     exec_result = await self.tool_executor.execute(
                         tool_name=tool.name,
                         parameters=resolved_params,
                     )
                     if not exec_result.success:
-                        raise RuntimeError(exec_result.error or "Tool execution returned error")
+                        raise RuntimeError(exec_result.error or exec_result.output or "Tool execution returned error")
                     step_output = exec_result.output
                 else:
-                    # Synthetic execution fallback
+                    # Standalone unit-simulation mode when no ToolExecutor is wired
                     step_output = self._synthetic_step_execution(step, resolved_params, plan)
 
                 # 3. Verify step result
@@ -244,9 +336,11 @@ class PlanExecutionEngine:
 
                 decision = self.retry_system.evaluate_retry(step, error_msg)
                 if decision.should_retry:
-                    step.retry_count += 1
                     if decision.fallback_tool:
                         step.tool_name = decision.fallback_tool
+                        fallback_pending = True
+                    else:
+                        step.retry_count += 1
                     self.progress_tracker.update_step_failed(plan, step, error=error_msg, retrying=True)
                     await self.retry_system.execute_backoff(decision)
                 else:
@@ -262,18 +356,32 @@ class PlanExecutionEngine:
     ) -> Any:
         """
         Fallback simulation for planning workflow steps when specific hardware/OS tools
-        are executing or simulated in unit environments.
+        are executing or simulated in unit environments (zero hardcoded demo names).
         """
+        import re
+        from pathlib import Path
+
+        docs_dir = Path.home() / "Documents"
         desc = step.description.lower()
         if "rename" in desc:
-            new_name = params.get("new_name", "Shanmuga_Resume.pdf")
-            return f"C:/Users/User/Documents/{new_name}"
+            raw_name = params.get("new_name")
+            if not raw_name:
+                m = re.search(
+                    r"rename\s+(?:it\s+)?(?:to\s+)?([A-Za-z0-9_.-]+)",
+                    step.description,
+                    re.IGNORECASE,
+                )
+                raw_name = m.group(1) if m else "renamed_document"
+            new_name = str(raw_name).strip()
+            if "." not in new_name:
+                new_name = f"{new_name}.pdf"
+            return str(docs_dir / new_name)
         if "convert" in desc:
-            src = params.get("source", "Resume_2026.docx")
+            src = params.get("source", "document.docx")
             base = str(src).replace(".docx", "").replace(".pdf", "")
             return f"{base}.pdf"
         if "search" in desc or "find" in desc or "identify" in desc or "latest" in desc:
-            return "C:/Users/User/Documents/Resume_2026.docx"
+            return str(docs_dir / "document.docx")
         if "transfer" in desc or "send" in desc:
             return {
                 "success": True,

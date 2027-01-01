@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Zap,
   RotateCcw,
@@ -29,6 +29,7 @@ export const FrequentTaskShortcutsManager: React.FC = () => {
 
   // Wheel stage ref & drag-and-drop state directly on wheel
   const stageRef = useRef<HTMLDivElement>(null);
+  const saveToastTimerRef = useRef<number | null>(null);
   const [dragState, setDragState] = useState<{
     isDragging: boolean;
     fromSlotIdx: number;
@@ -36,6 +37,14 @@ export const FrequentTaskShortcutsManager: React.FC = () => {
     currentY: number;
     targetSlotIdx: number | null;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (saveToastTimerRef.current !== null) {
+        window.clearTimeout(saveToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync draft with global order when entering edit mode
   const handleStartEdit = () => {
@@ -64,8 +73,12 @@ export const FrequentTaskShortcutsManager: React.FC = () => {
       detail: 'Custom 8-button radial layout updated and synchronized with live action popup',
       status: 'success',
     });
-    setTimeout(() => {
+    if (saveToastTimerRef.current !== null) {
+      window.clearTimeout(saveToastTimerRef.current);
+    }
+    saveToastTimerRef.current = window.setTimeout(() => {
       setSaveToast(null);
+      saveToastTimerRef.current = null;
     }, 3200);
   };
 
@@ -122,6 +135,7 @@ export const FrequentTaskShortcutsManager: React.FC = () => {
     const startClientX = e.clientX;
     const startClientY = e.clientY;
     let hasMovedFar = false;
+    let latestTargetSlotIdx: number | null = null;
 
     const onPointerMove = (moveEv: PointerEvent) => {
       const dist = Math.hypot(moveEv.clientX - startClientX, moveEv.clientY - startClientY);
@@ -150,6 +164,7 @@ export const FrequentTaskShortcutsManager: React.FC = () => {
           }
         });
 
+        latestTargetSlotIdx = closestSlot;
         setDragState({
           isDragging: true,
           fromSlotIdx: slotIdx,
@@ -170,17 +185,18 @@ export const FrequentTaskShortcutsManager: React.FC = () => {
       }
 
       if (hasMovedFar) {
-        setDragState((prev) => {
-          if (prev && prev.targetSlotIdx !== null && prev.targetSlotIdx !== prev.fromSlotIdx) {
-            const newOrder = [...draftOrder];
-            const temp = newOrder[prev.fromSlotIdx];
-            newOrder[prev.fromSlotIdx] = newOrder[prev.targetSlotIdx];
-            newOrder[prev.targetSlotIdx] = temp;
-            setDraftOrder(newOrder);
-            setSelectedSlotIdx(null);
-          }
-          return null;
-        });
+        const dropTarget = latestTargetSlotIdx;
+        setDragState(null);
+        if (dropTarget !== null && dropTarget !== slotIdx) {
+          setDraftOrder((curr) => {
+            const next = [...curr];
+            const temp = next[slotIdx];
+            next[slotIdx] = next[dropTarget];
+            next[dropTarget] = temp;
+            return next;
+          });
+          setSelectedSlotIdx(null);
+        }
       } else {
         // Pure click without dragging
         handleButtonClick(slotIdx);

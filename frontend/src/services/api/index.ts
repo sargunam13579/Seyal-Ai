@@ -8,6 +8,12 @@ import { automationApi } from './automation';
 import { systemApi } from './system';
 import { safetyApi } from './safety';
 import { personalizationApi } from './personalization';
+import { visionApi } from './vision';
+import { documentsApi } from './documents';
+import { browserApi } from './browser';
+import { creativeApi } from './creative';
+import { androidApi } from './android';
+import { proactiveApi } from './proactive';
 
 export { resolveApiBase, API_BASE, apiClient };
 export { chatApi } from './chat';
@@ -18,7 +24,14 @@ export { mcpApi } from './mcp';
 export { automationApi } from './automation';
 export { systemApi } from './system';
 export { safetyApi } from './safety';
+export { settingsApi } from './settings';
 export { personalizationApi } from './personalization';
+export { visionApi } from './vision';
+export { documentsApi } from './documents';
+export { browserApi } from './browser';
+export { creativeApi } from './creative';
+export { androidApi } from './android';
+export { proactiveApi } from './proactive';
 
 export const api = {
   // System Health & Liveness
@@ -34,19 +47,10 @@ export const api = {
   addAlias: personalizationApi.addAlias,
   removeAlias: personalizationApi.removeAlias,
 
-  // Chat & Conversation
+  // Chat & Session Context
   sendMessage: chatApi.sendMessage,
   sendMessageStream: chatApi.sendMessageStream,
   resetChat: chatApi.resetChat,
-  listConversations: chatApi.listConversations,
-  getConversation: chatApi.getConversation,
-  exportConversation: chatApi.exportConversation,
-  getConversationOverview: chatApi.getConversationOverview,
-  deleteConversation: chatApi.deleteConversation,
-  batchDeleteConversations: chatApi.batchDeleteConversations,
-  purgeAllConversations: chatApi.purgeAllConversations,
-  updateConversation: chatApi.updateConversation,
-  generateDynamicTitle: chatApi.generateDynamicTitle,
 
   // Laptop Agent & System Control
   getLaptopStatus: devicesApi.getLaptopStatus,
@@ -89,6 +93,7 @@ export const api = {
   // Permissions Guardrails
   getPermissions: safetyApi.getPermissions,
   setPermissionMode: safetyApi.setPermissionMode,
+  setPermissionsBatch: safetyApi.setPermissionsBatch,
   grantPermission: safetyApi.grantPermission,
   revokePermission: safetyApi.revokePermission,
   resetPermissions: safetyApi.resetPermissions,
@@ -97,6 +102,7 @@ export const api = {
   listTasks: safetyApi.listTasks,
   getTaskDetails: safetyApi.getTaskDetails,
   cancelTask: safetyApi.cancelTask,
+  purgeFinishedTasks: safetyApi.purgeFinishedTasks,
   emergencyStopTasks: safetyApi.emergencyStopTasks,
   updateTaskPermission: safetyApi.updateTaskPermission,
   classifyTask: safetyApi.classifyTask,
@@ -119,6 +125,8 @@ export const api = {
   toggleMcpServer: mcpApi.toggleMcpServer,
   pingMcpServer: mcpApi.pingMcpServer,
   saveMcpServer: mcpApi.saveMcpServer,
+  deleteMcpServer: mcpApi.deleteMcpServer,
+  resetMcpServers: mcpApi.resetMcpServers,
 
   // Automation Routines Endpoints
   getAutomationRoutines: automationApi.getAutomationRoutines,
@@ -128,7 +136,6 @@ export const api = {
   // Storage & Maintenance Endpoints
   getStorageStats: systemApi.getStorageStats,
   cleanStorage: systemApi.cleanStorage,
-  purgeConversations: systemApi.purgeConversations,
   wipeUserKnowledge: systemApi.wipeUserKnowledge,
   factoryReset: systemApi.factoryReset,
 
@@ -144,6 +151,72 @@ export const api = {
   // Safety Guardrails Endpoints
   getSafetySettings: safetyApi.getSafetySettings,
   updateSafetySettings: safetyApi.updateSafetySettings,
+
+  // Camera Vision Studio Endpoints
+  getCameraStatus: visionApi.getCameraStatus,
+  analyzeCameraFrame: visionApi.analyzeCameraFrame,
+  askCameraVision: visionApi.askCameraVision,
+  resetCameraTracker: visionApi.resetCameraTracker,
+
+  // Document & Office AI Studio Endpoints
+  getDocumentStatus: documentsApi.getDocumentStatus,
+  readUploadedDocument: documentsApi.readUploadedDocument,
+  readDocumentByPath: documentsApi.readDocumentByPath,
+  aiProcessDocument: documentsApi.aiProcessDocument,
+  compareDocuments: documentsApi.compareDocuments,
+  createOfficeDocument: documentsApi.createOfficeDocument,
+  convertDocument: documentsApi.convertDocument,
+  downloadDocument: documentsApi.downloadDocument,
+
+  // Smart Browser & Deep Web Research Endpoints
+  getBrowserStatus: browserApi.getBrowserStatus,
+  navigateBrowser: browserApi.navigateBrowser,
+  searchBrowser: browserApi.searchBrowser,
+  clickBrowser: browserApi.clickBrowser,
+  typeBrowser: browserApi.typeBrowser,
+  scrollBrowser: browserApi.scrollBrowser,
+  goBackBrowser: browserApi.goBackBrowser,
+  goForwardBrowser: browserApi.goForwardBrowser,
+  reloadBrowser: browserApi.reloadBrowser,
+  closeBrowser: browserApi.closeBrowser,
+  getBrowserScreenshot: browserApi.getBrowserScreenshot,
+  readBrowserContent: browserApi.readBrowserContent,
+  summarizeBrowserPage: browserApi.summarizeBrowserPage,
+  manageBrowserTabs: browserApi.manageBrowserTabs,
+  executeResearchAsync: browserApi.executeResearchAsync,
+  getResearchStatus: browserApi.getResearchStatus,
+  getResearchHistory: browserApi.getResearchHistory,
+  deleteResearchHistory: browserApi.deleteResearchHistory,
+
+  // 3D Arc Reactor & Creative Studio Endpoints
+  getCreativeStatus: creativeApi.getCreativeStatus,
+  generate3DMesh: creativeApi.generate3DMesh,
+  convert3DMesh: creativeApi.convert3DMesh,
+  generateBlenderScript: creativeApi.generateBlenderScript,
+  generateAIImage: creativeApi.generateAIImage,
+  editImage: creativeApi.editImage,
+  fetchCreativeAssetBlob: creativeApi.fetchAssetBlob,
+  downloadCreativeAsset: creativeApi.downloadAsset,
+
+  // Android ADB Phone Control Endpoints
+  getAndroidStatus: androidApi.getAndroidStatus,
+  connectAndroidWifi: androidApi.connectAndroidWifi,
+  disconnectAndroid: androidApi.disconnectAndroid,
+  enableAndroidTcpip: androidApi.enableAndroidTcpip,
+  getAndroidTelemetry: androidApi.getAndroidTelemetry,
+  getAndroidScreenshot: androidApi.getAndroidScreenshot,
+  tapAndroid: androidApi.tapAndroid,
+  sendAndroidKey: androidApi.sendAndroidKey,
+  sendAndroidText: androidApi.sendAndroidText,
+  launchAndroidApp: androidApi.launchAndroidApp,
+  openAndroidUrl: androidApi.openAndroidUrl,
+  pushAndroidFile: androidApi.pushAndroidFile,
+
+  // Proactive Worker Daemon Endpoints
+  getProactiveStatus: proactiveApi.getProactiveStatus,
+  getProactiveAlerts: proactiveApi.getProactiveAlerts,
+  ackProactiveAlerts: proactiveApi.ackProactiveAlerts,
+  triggerProactiveCheckNow: proactiveApi.triggerProactiveCheckNow,
 };
 
 export default api;

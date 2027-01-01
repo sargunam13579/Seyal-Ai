@@ -58,8 +58,8 @@ export async function getAccessTokenSafe(timeoutMs = 1500): Promise<string | nul
       timeoutMs,
       { data: { session: null }, error: null } as any,
     );
-    return result?.data?.session?.access_token || cached.token;
+    return result?.data?.session?.access_token || null;
   } catch {
-    return cached.token;
+    return null;
   }
 }

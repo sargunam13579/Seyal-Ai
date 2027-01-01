@@ -18,6 +18,12 @@ from seyal_ai.tools.browser.web_tools import (
     WebSearchBrowserTool,
     get_browser_tools,
 )
+from seyal_ai.tools.creative import (
+    Generate3DModelTool,
+    GenerateBlenderScriptTool,
+    GenerateImageTool,
+    get_creative_tools,
+)
 from seyal_ai.tools.desktop.app_tools import (
     InteractAppTool,
     MultiStepTaskTool,
@@ -25,13 +31,19 @@ from seyal_ai.tools.desktop.app_tools import (
     ScrollAppTool,
     get_desktop_automation_tools,
 )
-from seyal_ai.tools.devices.device_tools import (
+from seyal_ai.tools.devices import (
     ExecuteCrossDeviceCommandTool,
     HandoffTaskTool,
     ListDevicesTool,
     ManageDeviceAccessTool,
     TransferFileCrossDeviceTool,
     get_device_tools,
+)
+from seyal_ai.tools.documents import (
+    CompareDocumentsTool,
+    CreateOfficeDocumentTool,
+    ReadDocumentTool,
+    get_document_tools,
 )
 from seyal_ai.tools.memory.memory_tools import (
     ClearMemoryTool,
@@ -41,6 +53,13 @@ from seyal_ai.tools.memory.memory_tools import (
     SearchMemoryTool,
     StoreMemoryTool,
     get_memory_tools,
+)
+from seyal_ai.tools.personal import (
+    AddStandingRuleTool,
+    ListRemindersAndProfileTool,
+    RememberUserFactTool,
+    SetReminderTool,
+    get_personal_hub_tools,
 )
 from seyal_ai.tools.system.apps import (
     CloseApplicationTool,
@@ -124,12 +143,18 @@ def get_laptop_tools() -> list[BaseTool]:
         ExecuteCommandTool(),
         # Vision & Screen tools
         *get_vision_tools(),
+        # Document & Office Studio tools
+        *get_document_tools(),
+        # 3D & Creative Studio tools
+        *get_creative_tools(),
         # Browser tools
         *get_browser_tools(),
         # Desktop automation tools
         *get_desktop_automation_tools(),
         # Memory tools
         *get_memory_tools(),
+        # Personal hub tools (reminders, bio-data, standing rules)
+        *get_personal_hub_tools(),
         # Cross-device ecosystem tools
         *get_device_tools(),
     ]
@@ -170,6 +195,16 @@ __all__ = [
     "ReadScreenTextTool",
     "GetActiveWindowTool",
     "get_vision_tools",
+    # Documents & Office Studio
+    "ReadDocumentTool",
+    "CreateOfficeDocumentTool",
+    "CompareDocumentsTool",
+    "get_document_tools",
+    # 3D & Creative Studio
+    "Generate3DModelTool",
+    "GenerateImageTool",
+    "GenerateBlenderScriptTool",
+    "get_creative_tools",
     # Browser
     "OpenBrowserTool",
     "NavigateWebTool",
@@ -195,6 +230,12 @@ __all__ = [
     "DeleteMemoryTool",
     "ClearMemoryTool",
     "ManageMemorySettingsTool",
+    # Personal Hub
+    "SetReminderTool",
+    "RememberUserFactTool",
+    "AddStandingRuleTool",
+    "ListRemindersAndProfileTool",
+    "get_personal_hub_tools",
     # Devices
     "ListDevicesTool",
     "ExecuteCrossDeviceCommandTool",

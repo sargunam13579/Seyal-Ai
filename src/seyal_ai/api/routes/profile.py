@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -31,19 +31,23 @@ class ProfileSetupRequest(BaseModel):
 @router.post("/setup")
 async def setup_profile(
     body: ProfileSetupRequest,
+    request: Request,
     current_supabase_user: SupabaseUser = Depends(get_current_user),
 ) -> dict[str, Any]:
     """
-    Save or update user details (name, dob, age, mother_tongue, known_languages) mapped to their Supabase user ID.
+    Save or update user details (name, dob, age, mother_tongue, known_languages) mapped to their user ID.
     """
     user_id = current_supabase_user.user_id
     user_email = (current_supabase_user.email or "").strip().lower()
 
-    # Enforce valid Gmail account requirement
-    if user_email and not (user_email.endswith("@gmail.com") or user_email.endswith("@googlemail.com")):
+    # Enforce valid Gmail account for cloud users while permitting local desktop operator accounts
+    is_local_email = user_email.endswith("@seyal.local")
+    if user_email and not is_local_email and not (
+        user_email.endswith("@gmail.com") or user_email.endswith("@googlemail.com")
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Only verified @gmail.com accounts are permitted.",
+            detail="Only verified @gmail.com or local desktop accounts are permitted.",
         )
 
     # Compute age from DOB if DOB provided and age not explicitly set
@@ -90,6 +94,16 @@ async def setup_profile(
 
         await session.flush()
 
+        # Keep live IdentityManager synchronized so Header, Voice, and AI prompts reflect the new name
+        try:
+            brain = getattr(request.app.state, "brain", None)
+            if brain is not None and hasattr(brain, "identity") and hasattr(brain.identity, "update_user_name"):
+                brain.identity.update_user_name(body.name)
+            elif brain is not None and hasattr(brain, "identity"):
+                brain.identity._user_name = body.name
+        except Exception:
+            pass
+
         from seyal_ai.llm.prompts.language_guardrail import invalidate_user_language_profile_cache
         invalidate_user_language_profile_cache()
 
@@ -131,6 +145,8 @@ async def get_profile(
                 "profile": {
                     "name": user.name if user else None,
                     "dob": user.dob if user else None,
+                    "age": user.age if user else None,
+                    "gender": user.gender if user else None,
                     "mother_tongue": user.mother_tongue if user else None,
                     "known_languages": user.known_languages if user else [],
                 } if user else None,

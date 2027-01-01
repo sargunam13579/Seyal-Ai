@@ -34,8 +34,12 @@ class PermissionScope(StrEnum):
     DEVICE_CONTROL = "device_control"
     MOUSE_CONTROL = "mouse_control"
     KEYBOARD_CONTROL = "keyboard_control"
+    CLIPBOARD_ACCESS = "clipboard_access"
     APP_CONTROL = "app_control"
     FILE_OPERATIONS = "file_operations"
+    TERMINAL_EXECUTION = "terminal_execution"
+    BROWSER_AUTOMATION = "browser_automation"
+    BACKGROUND_TASKS = "background_tasks"
     LOCATION = "location"
 
 
@@ -73,8 +77,12 @@ _DEFAULT_SCOPE_DESCRIPTIONS: dict[PermissionScope, str] = {
     PermissionScope.DEVICE_CONTROL: "Control connected Android phones, launch applications, and send cross-device files.",
     PermissionScope.MOUSE_CONTROL: "Autonomous mouse control: Move cursor, click, double click, right click, and drag.",
     PermissionScope.KEYBOARD_CONTROL: "Autonomous keyboard control: Type text, execute key shortcuts, and paste clipboard.",
+    PermissionScope.CLIPBOARD_ACCESS: "Read copied text and write/paste content using the system clipboard.",
     PermissionScope.APP_CONTROL: "Autonomous application control: Launch desktop programs, switch active windows, and close apps.",
     PermissionScope.FILE_OPERATIONS: "Autonomous file operations: Search directories, inspect folder contents, and manage files.",
+    PermissionScope.TERMINAL_EXECUTION: "Execute PowerShell, Command Prompt, and shell commands directly on the host machine.",
+    PermissionScope.BROWSER_AUTOMATION: "Launch browser instances, navigate websites, click/fill web forms, and read web pages.",
+    PermissionScope.BACKGROUND_TASKS: "Execute scheduled workflows and multi-step autonomous background tasks.",
     PermissionScope.LOCATION: "Access device approximate location, timezone, and geolocation for regional context.",
 }
 
@@ -86,17 +94,45 @@ _TOOL_SCOPE_MAP: dict[str, PermissionScope] = {
     "take_photo": PermissionScope.CAMERA,
     "screen_capture": PermissionScope.SCREEN_CAPTURE,
     "screen_ocr": PermissionScope.SCREEN_CAPTURE,
+    "screenshot": PermissionScope.SCREEN_CAPTURE,
+    "describe_screen": PermissionScope.SCREEN_CAPTURE,
+    "read_screen_text": PermissionScope.SCREEN_CAPTURE,
+    "locate_ui_element": PermissionScope.SCREEN_CAPTURE,
     "find_files": PermissionScope.FILE_ACCESS,
+    "search_files": PermissionScope.FILE_ACCESS,
     "read_file": PermissionScope.FILE_ACCESS,
     "write_file": PermissionScope.FILE_ACCESS,
+    "create_file": PermissionScope.FILE_ACCESS,
+    "edit_file": PermissionScope.FILE_ACCESS,
+    "copy_file": PermissionScope.FILE_ACCESS,
+    "compress_files": PermissionScope.FILE_ACCESS,
+    "extract_archive": PermissionScope.FILE_ACCESS,
     "convert_document": PermissionScope.FILE_ACCESS,
     "rename_file": PermissionScope.FILE_ACCESS,
+    "move_file": PermissionScope.FILE_OPERATIONS,
+    "create_folder": PermissionScope.FILE_OPERATIONS,
     "send_notification": PermissionScope.NOTIFICATIONS,
     "click_element": PermissionScope.ACCESSIBILITY,
+    "click_ui_element": PermissionScope.ACCESSIBILITY,
     "type_text": PermissionScope.ACCESSIBILITY,
+    "type_into_element": PermissionScope.ACCESSIBILITY,
     "press_hotkey": PermissionScope.ACCESSIBILITY,
-    "execute_command": PermissionScope.DEVICE_CONTROL,
-    "terminal_execute": PermissionScope.DEVICE_CONTROL,
+    "interact_desktop_app": PermissionScope.ACCESSIBILITY,
+    "scroll_desktop_app": PermissionScope.ACCESSIBILITY,
+    "execute_command": PermissionScope.TERMINAL_EXECUTION,
+    "terminal_execute": PermissionScope.TERMINAL_EXECUTION,
+    "clipboard": PermissionScope.CLIPBOARD_ACCESS,
+    "open_browser": PermissionScope.BROWSER_AUTOMATION,
+    "navigate_web": PermissionScope.BROWSER_AUTOMATION,
+    "web_search_browser": PermissionScope.BROWSER_AUTOMATION,
+    "click_web_element": PermissionScope.BROWSER_AUTOMATION,
+    "type_web_element": PermissionScope.BROWSER_AUTOMATION,
+    "scroll_web": PermissionScope.BROWSER_AUTOMATION,
+    "read_web_page": PermissionScope.BROWSER_AUTOMATION,
+    "manage_web_tabs": PermissionScope.BROWSER_AUTOMATION,
+    "download_web_file": PermissionScope.BROWSER_AUTOMATION,
+    "fill_web_form": PermissionScope.BROWSER_AUTOMATION,
+    "execute_multistep_task": PermissionScope.BACKGROUND_TASKS,
     "mouse_click": PermissionScope.MOUSE_CONTROL,
     "mouse_move": PermissionScope.MOUSE_CONTROL,
     "mouse_drag": PermissionScope.MOUSE_CONTROL,
@@ -104,12 +140,22 @@ _TOOL_SCOPE_MAP: dict[str, PermissionScope] = {
     "key_press": PermissionScope.KEYBOARD_CONTROL,
     "hotkey": PermissionScope.KEYBOARD_CONTROL,
     "open_app": PermissionScope.APP_CONTROL,
+    "open_application": PermissionScope.APP_CONTROL,
     "focus_window": PermissionScope.APP_CONTROL,
+    "switch_application": PermissionScope.APP_CONTROL,
+    "window_state": PermissionScope.APP_CONTROL,
     "close_app": PermissionScope.APP_CONTROL,
+    "close_application": PermissionScope.APP_CONTROL,
+    "close_window": PermissionScope.APP_CONTROL,
+    "launch_app": PermissionScope.APP_CONTROL,
     "delete_file": PermissionScope.FILE_OPERATIONS,
+    "delete_path": PermissionScope.FILE_OPERATIONS,
     "android_adb": PermissionScope.DEVICE_CONTROL,
     "transfer_file": PermissionScope.DEVICE_CONTROL,
-    "launch_app": PermissionScope.DEVICE_CONTROL,
+    "transfer_file_cross_device": PermissionScope.DEVICE_CONTROL,
+    "cross_device_command": PermissionScope.DEVICE_CONTROL,
+    "handoff_task": PermissionScope.DEVICE_CONTROL,
+    "manage_device_access": PermissionScope.DEVICE_CONTROL,
 }
 
 
@@ -127,6 +173,7 @@ class PermissionScopeManager:
             self.storage_path = Path(storage_path)
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         self._scopes: dict[str, ScopeStatus] = {}
+        self._last_file_mtime: float = 0.0
         self._initialize_scopes()
         self._load()
 
@@ -180,8 +227,22 @@ class PermissionScopeManager:
                         description=desc,
                         granted_at=None,
                     )
+            try:
+                self._last_file_mtime = self.storage_path.stat().st_mtime
+            except OSError:
+                pass
         except Exception as e:
             log.warning("Could not load permissions from disk: %s", e)
+
+    def _sync_if_modified_on_disk(self) -> None:
+        """Reload permissions from disk if another manager updated the file."""
+        try:
+            if self.storage_path.exists():
+                mtime = self.storage_path.stat().st_mtime
+                if mtime != self._last_file_mtime:
+                    self._load()
+        except OSError:
+            pass
 
     def _save(self) -> None:
         try:
@@ -193,11 +254,16 @@ class PermissionScopeManager:
             self.storage_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
             if os.name != "nt":
                 os.chmod(self.storage_path, 0o600)
+            try:
+                self._last_file_mtime = self.storage_path.stat().st_mtime
+            except OSError:
+                pass
         except Exception as e:
             log.error("Failed to save permissions: %s", e)
 
     def is_scope_granted(self, scope: PermissionScope | str) -> bool:
         """Check if a capability scope is currently granted."""
+        self._sync_if_modified_on_disk()
         scope_str = scope.value if isinstance(scope, PermissionScope) else scope
         status = self._scopes.get(scope_str)
         if status is None:
@@ -206,6 +272,7 @@ class PermissionScopeManager:
 
     def get_scope_status(self, scope: PermissionScope | str) -> ScopeStatus | None:
         """Get the ScopeStatus object for a capability scope."""
+        self._sync_if_modified_on_disk()
         scope_str = scope.value if isinstance(scope, PermissionScope) else scope
         return self._scopes.get(scope_str)
 
@@ -216,8 +283,12 @@ class PermissionScopeManager:
             return scope
 
         t_lower = tool_name.lower()
-        if any(v in t_lower for v in ("cmd", "exec", "terminal", "shell", "powershell", "bash", "run")):
-            return PermissionScope.DEVICE_CONTROL
+        if any(v in t_lower for v in ("cmd", "exec", "terminal", "shell", "powershell", "bash")):
+            return PermissionScope.TERMINAL_EXECUTION
+        if any(v in t_lower for v in ("browser", "web_form", "web_element", "web_page", "web_tabs")):
+            return PermissionScope.BROWSER_AUTOMATION
+        if "clipboard" in t_lower:
+            return PermissionScope.CLIPBOARD_ACCESS
         if any(v in t_lower for v in ("write", "delete", "remove", "drop", "overwrite", "modify", "rm")):
             return PermissionScope.FILE_OPERATIONS
         if any(v in t_lower for v in ("click", "type", "mouse", "keyboard", "hotkey", "press")):
@@ -226,6 +297,7 @@ class PermissionScopeManager:
 
     def is_tool_allowed(self, tool_name: str) -> bool:
         """Check if a tool's required capability scope is granted."""
+        self._sync_if_modified_on_disk()
         scope = self._resolve_tool_scope(tool_name)
         if scope is not None:
             return self.is_scope_granted(scope)
@@ -234,6 +306,7 @@ class PermissionScopeManager:
 
     def get_tool_mode(self, tool_name: str) -> str:
         """Return the effective permission mode ('allow', 'ask', or 'block') for *tool_name*."""
+        self._sync_if_modified_on_disk()
         scope = self._resolve_tool_scope(tool_name)
         if scope is None:
             return "allow"
@@ -242,13 +315,10 @@ class PermissionScopeManager:
             return "block"
         return status.mode
 
-    def set_mode(self, scope: PermissionScope | str, mode: str) -> None:
-        """Set 3-way mode for a scope: 'allow', 'ask', 'block'."""
-        scope_str = scope.value if isinstance(scope, PermissionScope) else scope
+    def _apply_mode_in_memory(self, scope_str: str, mode: str) -> None:
         if mode not in ("allow", "ask", "block"):
-            mode = "allow"
-
-        is_granted = (mode != "block")
+            raise ValueError(f"Invalid permission mode '{mode}'. Must be 'allow', 'ask', or 'block'.")
+        is_granted = mode != "block"
         if scope_str in self._scopes:
             self._scopes[scope_str].mode = mode
             self._scopes[scope_str].granted = is_granted
@@ -269,8 +339,22 @@ class PermissionScopeManager:
                 description=desc,
                 granted_at=time.time() if is_granted else None,
             )
+
+    def set_mode(self, scope: PermissionScope | str, mode: str) -> None:
+        """Set 3-way mode for a scope: 'allow', 'ask', 'block'."""
+        scope_str = scope.value if isinstance(scope, PermissionScope) else scope
+        normalized_mode = mode if mode in ("allow", "ask", "block") else "allow"
+        self._apply_mode_in_memory(scope_str, normalized_mode)
         self._save()
-        log.info("Set permission scope '%s' mode to '%s'", scope_str, mode)
+        log.info("Set permission scope '%s' mode to '%s'", scope_str, normalized_mode)
+
+    def set_modes_batch(self, modes: dict[str, str]) -> dict[str, ScopeStatus]:
+        """Atomically update multiple permission scopes in a single disk write."""
+        for scope_str, mode in modes.items():
+            self._apply_mode_in_memory(scope_str, mode)
+        self._save()
+        log.info("Batch updated %d permission scopes", len(modes))
+        return self.list_scopes()
 
     def record_access(self, scope: PermissionScope | str, accessor: str = "System Action") -> None:
         """Record when a scope capability was accessed by a tool or component."""
@@ -292,6 +376,7 @@ class PermissionScopeManager:
 
     def list_scopes(self) -> dict[str, ScopeStatus]:
         """List all permission scopes and their current status."""
+        self._sync_if_modified_on_disk()
         return dict(self._scopes)
 
     def reset_defaults(self) -> None:
@@ -300,10 +385,11 @@ class PermissionScopeManager:
         self._save()
 
     def apply_profile_defaults(self, profile: str) -> dict[str, str]:
-        """Apply preset scope modes for 'zero_trust', 'balanced', or 'developer'."""
+        """Apply preset scope modes for 'zero_trust', 'paranoid', 'balanced', 'developer', or 'autonomous'."""
         normalized = profile.lower().strip()
         presets: dict[str, dict[PermissionScope, str]] = {
             "zero_trust": dict.fromkeys(PermissionScope, "block"),
+            "paranoid": dict.fromkeys(PermissionScope, "ask"),
             "balanced": {
                 **dict.fromkeys(PermissionScope, "block"),
                 PermissionScope.FILE_ACCESS: "ask",
@@ -317,12 +403,13 @@ class PermissionScopeManager:
                 PermissionScope.APP_CONTROL: "allow",
                 PermissionScope.NOTIFICATIONS: "allow",
                 PermissionScope.DEVICE_CONTROL: "allow",
+                PermissionScope.TERMINAL_EXECUTION: "ask",
                 PermissionScope.CAMERA: "block",
             },
+            "autonomous": dict.fromkeys(PermissionScope, "allow"),
         }
         chosen = presets.get(normalized, presets["balanced"])
-        for scope, mode in chosen.items():
-            self.set_mode(scope, mode)
+        self.set_modes_batch({scope.value: mode for scope, mode in chosen.items()})
         return {scope.value: mode for scope, mode in chosen.items()}
 
 
@@ -414,13 +501,29 @@ class PermissionEngine:
     def record_access(self, scope: PermissionScope | str, accessor: str = "System Action") -> None:
         self._scope_manager.record_access(scope, accessor)
 
+    def record_tool_access(self, tool_name: str, accessor: str | None = None) -> None:
+        """Record access timestamp on the scope governing *tool_name*, if any."""
+        scope = self._scope_manager._resolve_tool_scope(tool_name)
+        if scope is not None:
+            self._scope_manager.record_access(scope, accessor=accessor or tool_name)
+
 
 _permission_engine_instance: PermissionEngine | None = None
+_permission_engines_by_path: dict[Path, PermissionEngine] = {}
 
 
-def get_permission_engine() -> PermissionEngine:
-    """Get the global singleton PermissionEngine instance."""
+def get_permission_engine(storage_path: Path | str | None = None) -> PermissionEngine:
+    """Get the singleton PermissionEngine instance for *storage_path* (or default ~/.seyal_ai/permissions.json)."""
     global _permission_engine_instance
-    if _permission_engine_instance is None:
-        _permission_engine_instance = PermissionEngine()
-    return _permission_engine_instance
+    target_path = (
+        Path(storage_path).resolve()
+        if storage_path is not None
+        else (Path.home() / ".seyal_ai" / "permissions.json").resolve()
+    )
+    engine = _permission_engines_by_path.get(target_path)
+    if engine is None:
+        engine = PermissionEngine(scope_manager=PermissionScopeManager(storage_path=target_path))
+        _permission_engines_by_path[target_path] = engine
+    if storage_path is None:
+        _permission_engine_instance = engine
+    return engine

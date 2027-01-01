@@ -80,8 +80,8 @@ export const RADIAL_ACTIONS_CATALOG: Record<string, RadialActionDefinition> = {
   },
   chat: {
     id: 'chat',
-    label: 'Directive',
-    sublabel: 'Agent Chat',
+    label: 'Type Input',
+    sublabel: 'Keyboard Fallback',
     icon: MessageSquare,
     color: 'from-pink-500/30 to-rose-600/40',
     border: 'border-pink-400',
