@@ -38,9 +38,9 @@ desktop.ini
 logs/
 *.log
 
-# Voice models
-/models/
+# Voice models (keep bundled lightweight ONNX models in /models/)
 *.onnx
+!/models/**/*.onnx
 *.pt
 *.bin
 

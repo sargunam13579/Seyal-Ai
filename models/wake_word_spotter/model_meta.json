@@ -1,0 +1,27 @@
+{
+  "model_name": "seyal-wake-word-spotter",
+  "version": "1.0.0",
+  "labels": [
+    "background_or_speech",
+    "hey_seyal",
+    "seyal_ai"
+  ],
+  "audio": {
+    "sample_rate": 16000,
+    "clip_duration_sec": 1.5,
+    "clip_samples": 24000,
+    "n_fft": 512,
+    "win_length": 400,
+    "hop_length": 160,
+    "num_frames": 148,
+    "n_mels": 40,
+    "f_min": 60.0,
+    "f_max": 7600.0,
+    "pre_emphasis": 0.97,
+    "rms_silence_floor": 0.004
+  },
+  "detection_threshold": 0.35,
+  "smoothing_window": 2,
+  "cooldown_sec": 1.8,
+  "eval_hop_samples": 1280
+}

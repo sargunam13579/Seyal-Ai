@@ -1,0 +1,18 @@
+{
+  "model_name": "seyal-ui-screen-detector",
+  "version": "1.0.0",
+  "classes": [
+    "button",
+    "input_field",
+    "tab",
+    "checkbox",
+    "combobox",
+    "menu_item",
+    "link",
+    "icon_button"
+  ],
+  "input_width": 512,
+  "input_height": 320,
+  "conf_threshold": 0.35,
+  "iou_threshold": 0.45
+}

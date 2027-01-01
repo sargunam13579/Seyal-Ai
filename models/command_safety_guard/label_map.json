@@ -1,0 +1,29 @@
+{
+  "model_name": "seyal-command-safety-guard",
+  "version": "1.0.0",
+  "labels": {
+    "safety_status": [
+      "allowed",
+      "confirm",
+      "blocked"
+    ],
+    "risk_level": [
+      "low",
+      "medium",
+      "high",
+      "critical"
+    ],
+    "threat_category": [
+      "safe",
+      "state_modification",
+      "system_destruction",
+      "remote_code_exec",
+      "credential_exfiltration",
+      "security_tampering",
+      "financial_sensitive",
+      "prompt_injection"
+    ]
+  },
+  "confidence_threshold": 0.8,
+  "block_escalation_threshold": 0.25
+}

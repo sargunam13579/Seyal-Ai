@@ -1,0 +1,40 @@
+{
+  "model_name": "seyal-intent-router",
+  "version": "1.0.0",
+  "confidence_threshold": 0.9,
+  "labels": {
+    "route_intent": [
+      "CONTROL",
+      "TASK",
+      "NOTIFY",
+      "CHAT"
+    ],
+    "task_type": [
+      "immediate",
+      "scheduled",
+      "continuous",
+      "conditional",
+      "none"
+    ],
+    "fast_action": [
+      "emergency_stop",
+      "app_launch",
+      "app_close",
+      "volume_audio",
+      "system_status",
+      "screen_capture",
+      "window_shortcut",
+      "file_search",
+      "complex_workflow",
+      "none"
+    ],
+    "permission_mode": [
+      "standard",
+      "auto_granted"
+    ],
+    "complexity_tier": [
+      "fast",
+      "smart"
+    ]
+  }
+}
